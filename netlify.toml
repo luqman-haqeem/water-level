@@ -6,6 +6,11 @@
   NODE_VERSION = "22"
   # VITE_SNAPSHOT_BASE_URL and VITE_SITE_URL are set in the Netlify dashboard.
 
+# Deploy previews are skipped unless the PR's latest commit message contains [preview].
+# See scripts/netlify-ignore.sh. Production (main) always builds.
+[context.deploy-preview]
+  ignore = "sh scripts/netlify-ignore.sh"
+
 # Headers for better caching
 [[headers]]
   for = "/assets/*"
