@@ -1,0 +1,64 @@
+# River Water Level
+
+Public flood-awareness app for rivers in Selangor, built on water-level data published by JPS Selangor.
+
+## Language
+
+### Stations and readings
+
+**Station**:
+A JPS water-level measuring point on a river, belonging to one District. Every JPS entry is its own Station, including "(F2)" entries that share a name with another Station.
+_Avoid_: gauge, sensor, site
+
+**Reading**:
+The water height in metres measured at a Station at a specific time.
+_Avoid_: current level, water level (on its own)
+
+**Trend**:
+A Station's Readings over the last few hours, published in the Snapshot and drawn as its chart.
+_Avoid_: history (for this)
+
+**History**:
+The permanent record of every Reading, kept long after it leaves the Trend. What matters is the heights over time, not past Statuses.
+_Avoid_: archive, log, trends (for this)
+
+**Stale**:
+Describes a Reading too old to act on. A Stale Reading is shown greyed out and never triggers a Notification.
+_Avoid_: outdated, offline (for this)
+
+**Offline**:
+Describes a Station JPS has marked as not reporting, whether temporarily or for good. An Offline Station is hidden by default but always shown to its subscribers, and it never sends a Notification. Offline is JPS's judgement about the Station; Stale is ours about a Reading.
+_Avoid_: inactive, disabled, dead
+
+### Publishing
+
+**Snapshot**:
+The complete set of public data the app reads (stations, cameras, trends, meta), published together. A Snapshot can be fresh while some of the Readings in it are Stale.
+_Avoid_: feed, dump, export
+
+### Classification
+
+**Status**:
+How serious a Station's situation is: Unknown, Normal, Alert, Warning or Danger. JPS's reported status is authoritative. Status is derived from Thresholds only when JPS reports none.
+_Avoid_: alert level, water level status
+
+**Unknown**:
+The Status when there is no Reading, no usable Threshold, or a JPS status we don't recognise. Never shown as Normal.
+
+**Alert**:
+The first Status above Normal, below Warning. Only this step on the scale, never the scale itself or a message.
+_Avoid_: using "alert" for Status, Threshold or Notification
+
+**Threshold**:
+A Station's configured height in metres that marks the boundary of a Status (Alert threshold, Warning threshold, Danger threshold).
+_Avoid_: alert level, alert water level, danger level
+
+### Notifications
+
+**Notification**:
+A push message telling subscribers that a Station has reached Danger. No other Status sends one.
+_Avoid_: alert, danger alert
+
+**Subscription**:
+A person's opt-in to receive Notifications for one Station.
+_Avoid_: alert subscription, follow
