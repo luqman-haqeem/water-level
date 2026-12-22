@@ -28,13 +28,11 @@ export const TRENDS_WINDOW_MS = 3 * 60 * 60 * 1000;
  *
  * Deliberately generous. It gates the standby publisher, and two publishers writing
  * `trends.json` — a read-modify-write file — would silently drop one side's readings,
- * so waiting out three cycles keeps them apart. It is also the threshold the UI already
- * uses to grey out readings, which keeps "the app calls this stale" and "the standby
- * takes over" from disagreeing.
+ * so waiting out three cycles keeps them apart.
  *
- * The same 2_700_000 is currently spelled out in `workers/src/notify.ts`,
- * `convex/sync/waterLevelUpdater.ts` and `src/utils/timeUtils.ts`. Those predate this
- * constant; new code should import this one, and they should converge on it.
+ * It measures a Snapshot's age, not a Reading's, so it is deliberately not the Station
+ * rules' Stale rule (`READING_STALE_AFTER_MS` in `stationRules.ts`, #114) and nothing
+ * should converge on it. The two match in value today; they need not stay matched.
  */
 export const STALENESS_THRESHOLD_MS = 45 * 60 * 1000;
 

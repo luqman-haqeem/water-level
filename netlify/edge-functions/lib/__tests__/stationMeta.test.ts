@@ -30,18 +30,30 @@ describe("isCrawler", () => {
     });
 });
 
+// Ten minutes after the fixture's Reading.
+const NOW = Date.parse("2026-08-29T08:10:00.000Z");
+
 describe("describeStation", () => {
-    it("summarises level, alert label and district", () => {
-        expect(describeStation(station)).toBe("Current water level: 2.35 m · Danger · KLANG district");
+    it("summarises level, Status label and district", () => {
+        expect(describeStation(station, NOW)).toBe("Current water level: 2.35 m · Danger · KLANG district");
     });
     it("handles missing readings", () => {
-        expect(describeStation({ ...station, current_levels: null })).toBe("No recent reading · KLANG district");
+        expect(describeStation({ ...station, current_levels: null }, NOW)).toBe("No recent reading · KLANG district");
+    });
+    it("says No data, never Danger, for a Stale Reading", () => {
+        const anHourLater = Date.parse("2026-08-29T09:00:00.000Z");
+        expect(describeStation(station, anHourLater)).toBe("Current water level: 2.35 m · No data · KLANG district");
+    });
+    it("says No data for an Offline Station with a recent Danger Reading", () => {
+        expect(describeStation({ ...station, station_status: false }, NOW)).toBe(
+            "Current water level: 2.35 m · No data · KLANG district"
+        );
     });
 });
 
 describe("buildStationMetaHtml", () => {
     it("emits station-specific, escaped OG tags and a link to the SPA route", () => {
-        const html = buildStationMetaHtml({ siteUrl: "https://riverlevel.netlify.app", stationId: "abc", station });
+        const html = buildStationMetaHtml({ siteUrl: "https://riverlevel.netlify.app", stationId: "abc", station, now: NOW });
         expect(html).toContain('<meta property="og:title" content="SG KLANG &lt;JAMBATAN&gt; - River Water Level">');
         expect(html).toContain('<meta property="og:image" content="https://riverlevel.netlify.app/og/station/abc">');
         expect(html).toContain('<meta property="og:url" content="https://riverlevel.netlify.app/stations/abc">');
@@ -51,7 +63,7 @@ describe("buildStationMetaHtml", () => {
         expect(html).not.toContain("<JAMBATAN>");
     });
     it("falls back to generic copy when the station is unknown", () => {
-        const html = buildStationMetaHtml({ siteUrl: "https://x.test", stationId: "nope", station: null });
+        const html = buildStationMetaHtml({ siteUrl: "https://x.test", stationId: "nope", station: null, now: NOW });
         expect(html).toContain('<meta property="og:title" content="River Water Level">');
         expect(html).toContain("/og/station/nope");
     });

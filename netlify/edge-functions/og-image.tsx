@@ -1,6 +1,7 @@
 import type { Config, Context } from "https://edge.netlify.com/v1/mod.ts";
 import { ImageResponse } from "https://deno.land/x/og_edge@0.0.6/mod.ts";
 import React from "https://esm.sh/react@18.2.0";
+import { evaluateStation, type Status } from "../../convex/lib/stationRules.ts";
 
 // Styles for the Open Graph image
 const STYLES = {
@@ -192,14 +193,17 @@ const STYLES = {
     },
 };
 
-// Alert level color mapping
-const ALERT_COLORS = {
-    "0": { bg: "#10B981", label: "NORMAL" },
-    "1": { bg: "#F59E0B", label: "ALERT" },
-    "2": { bg: "#EF4444", label: "WARNING" },
-    "3": { bg: "#DC2626", label: "DANGER" },
-    "offline": { bg: "#6B7280", label: "OFFLINE" },
+// Status colours for the card. Colours stay with each medium (#114); the labels are
+// this card's own upper-case wording. Warning is amber-orange (the web app's --warning
+// hue), no longer red, so it reads apart from Danger.
+const STATUS_BADGE: Record<Status, { bg: string; label: string }> = {
+    Normal: { bg: "#10B981", label: "NORMAL" },
+    Alert: { bg: "#F59E0B", label: "ALERT" },
+    Warning: { bg: "#F97316", label: "WARNING" },
+    Danger: { bg: "#DC2626", label: "DANGER" },
+    Unknown: { bg: "#6B7280", label: "NO DATA" },
 };
+const OFFLINE_BADGE = { bg: "#6B7280", label: "OFFLINE" };
 
 function formatDateTime(dateString?: string) {
     if (!dateString) return "No recent data";
@@ -217,11 +221,6 @@ function formatDateTime(dateString?: string) {
     } catch {
         return "Invalid date";
     }
-}
-
-function getAlertInfo(alertLevel: string, isOnline: boolean) {
-    if (!isOnline) return ALERT_COLORS.offline;
-    return ALERT_COLORS[alertLevel as keyof typeof ALERT_COLORS] || ALERT_COLORS.offline;
 }
 
 interface SnapshotStationForOg {
@@ -313,9 +312,10 @@ export default async (request: Request, context: Context) => {
     const updatedAt = station.current_levels?.updated_at;
     const isOnline = station.station_status;
 
-    // A station with no reading is shown as offline rather than as "NORMAL",
-    // so a missing reading can never render as an all-clear.
-    const alertLevel = station.current_levels?.alert_level ?? "offline";
+    // The shown Status (#114): a Stale, missing or Offline Reading is Unknown, so a
+    // card can never show an old Danger or an all-clear it cannot vouch for. "OFFLINE"
+    // is kept for Stations that really are Offline.
+    const evaluation = evaluateStation(station, Date.now());
 
     // The camera image is rendered server-side by ImageResponse, so `src` is an
     // outbound fetch from this edge function. It must never be caller-supplied:
@@ -334,7 +334,7 @@ export default async (request: Request, context: Context) => {
             : null;
     const hasCameraImage = cameraUrl !== null;
 
-    const alertInfo = getAlertInfo(alertLevel, isOnline);
+    const alertInfo = evaluation.isOffline ? OFFLINE_BADGE : STATUS_BADGE[evaluation.status];
     const lastUpdated = updatedAt ? formatDateTime(updatedAt) : "No recent reading";
 
     // Choose layout based on camera availability

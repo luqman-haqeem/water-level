@@ -5,6 +5,7 @@ import { convertJpsDateToIso } from "./jpsDate";
 import { computeJpsFingerprint, fingerprintToRecord, latestJpsUpdate } from "./changeDetection";
 import { WATER_LEVELS_KEY } from "../lib/syncKeys";
 import { parseThreshold } from "../lib/alertLevel";
+import { isReadingStale } from "../lib/stationRules";
 import {
     CLEANUP_BATCH_SIZE,
     CLEANUP_MAX_BATCHES_PER_RUN,
@@ -329,14 +330,9 @@ export const upsertCurrentLevel = internalMutation({
         // Notify whenever station is at danger level (cooldown logic in notifyDangerForStation prevents spam)
         const shouldNotifyDanger = alertLevel === 3;
 
-        // Don't notify on stale data (older than 45 minutes)
-        // NOTE: This threshold must stay in sync with the frontend `isStale` utility
-        // in src/utils/timeUtils.ts. Convex backend and Vite frontend cannot share
-        // modules, so the constant is duplicated by necessity.
-        const STALENESS_MS = 2_700_000;
-        const isDataStale = updatedAt
-            ? (Date.now() - new Date(updatedAt).getTime() > STALENESS_MS)
-            : true;
+        // Don't notify on a Stale Reading. The Station rules own the rule (#114), which
+        // also counts an unparseable time as Stale rather than fresh (#100).
+        const isDataStale = isReadingStale(updatedAt, Date.now());
 
         if (existing) {
             // Update existing level
