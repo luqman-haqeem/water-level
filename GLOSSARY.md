@@ -23,7 +23,7 @@ The permanent record of every Reading, kept long after it leaves the Trend. What
 _Avoid_: archive, log, trends (for this)
 
 **Stale**:
-Describes a Reading too old to act on. A Stale Reading is shown greyed out and never triggers a Notification.
+Describes a Reading too old to act on: more than 45 minutes old, or with no usable time. Its Station's Status is shown as Unknown, the last Reading's height is shown greyed out, and it never triggers a Notification.
 _Avoid_: outdated, offline (for this)
 
 **Offline**:
@@ -43,7 +43,7 @@ How serious a Station's situation is: Unknown, Normal, Alert, Warning or Danger.
 _Avoid_: alert level, water level status
 
 **Unknown**:
-The Status when there is no Reading, no usable Threshold, or a JPS status we don't recognise. Never shown as Normal.
+The Status when there is no Reading, no usable Threshold, or a JPS status we don't recognise, or when the Reading is Stale or the Station is Offline. Never shown as Normal.
 
 **Alert**:
 The first Status above Normal, below Warning. Only this step on the scale, never the scale itself or a message.
