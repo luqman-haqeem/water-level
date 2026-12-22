@@ -19,6 +19,8 @@ import { useFilter } from "@/lib/FilterContext";
 import MiniTrendChart from "@/components/MiniTrendChart";
 import { useEffect } from "react";
 import { useStationSubscription } from "@/hooks/useStationSubscription";
+import { getSubscribedStationIds } from "@/services/notificationService";
+import { passesOfflineFilter } from "@/lib/offlineFilter";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import NotificationPermissionDialog from "@/components/NotificationPermissionDialog";
@@ -87,17 +89,26 @@ export function StationDetailRoute() {
     const stationCamera = currentStation?.cameras ?? null;
     const stationFrameUrl = stationCamera ? cameraFrameUrl(snapshotBaseUrl(), stationCamera) : null;
 
+    const { isSubscribed, subscribe, unsubscribe } = useStationSubscription(
+        stationId || "",
+        currentStation?.station_name || "Unknown Station",
+        currentStation?.districts?.name
+    );
+
     // Fetch full station list only for prev/next navigation (cached from list page visit)
     const { data: stations } = useStations();
     const { advancedFilters } = useFilter();
     const now = useNow();
     const stationsData = useMemo(() => {
         if (!stations) return [];
-        let list = [...stations];
-        // Apply the same offline filter the list page uses
-        if (!advancedFilters.showOfflineStations) {
-            list = list.filter((s) => s.station_status);
-        }
+        // Offline Stations are hidden unless "show offline" is on, but a subscriber
+        // keeps theirs (ADR-0001). Re-read on isSubscribed so (un)subscribing here
+        // updates prev/next at once.
+        const offlineFilter = {
+            showOffline: advancedFilters.showOfflineStations,
+            subscribedIds: getSubscribedStationIds(),
+        };
+        let list = stations.filter((s) => passesOfflineFilter(s, offlineFilter));
         // Apply district filter
         if (advancedFilters.districts.length > 0) {
             list = list.filter((s) => advancedFilters.districts.includes(s.districts.name));
@@ -123,7 +134,9 @@ export function StationDetailRoute() {
             });
         }
         return list;
-    }, [stations, advancedFilters, now]);
+        // isSubscribed isn't read here, but it's what changes when the stored Subscriptions do.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [stations, advancedFilters, now, isSubscribed]);
 
     const [isFullscreenOpen, setIsFullscreenOpen] = useState(false);
     const [fullscreenImageSrc, setFullscreenImageSrc] = useState("");
@@ -152,12 +165,6 @@ export function StationDetailRoute() {
             document.title = "River Water Level";
         };
     }, [currentStation]);
-
-    const { isSubscribed, subscribe, unsubscribe } = useStationSubscription(
-        stationId || "",
-        currentStation?.station_name || "Unknown Station",
-        currentStation?.districts?.name
-    );
 
     // Attribute opens that came from a push notification (#75)
     useEffect(() => {

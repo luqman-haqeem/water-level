@@ -93,9 +93,10 @@ export function toSnapshotStation(
 /**
  * Flattens district outcomes into the published station list.
  *
- * Keeps the Convex filter `stationStatus == 1`: JPS lists decommissioned and
- * unconfigured stations, and publishing them is what left the app showing stations
- * that have never reported (#85). Sorted by id so the output is deterministic —
+ * Publishes every Station JPS lists, Offline ones included and marked
+ * `station_status: false` (ADR-0001, #110). Dropping them made a subscriber's Station
+ * vanish within one run. The app hides Offline Stations by default, as the #85
+ * filter here used to, except from their subscribers. Sorted by id so the output is deterministic —
  * without it, district completion order would reshuffle the file every run and defeat
  * byte-comparison in tests.
  */
@@ -111,7 +112,6 @@ export function buildStations(
     const byId = new Map<string, SnapshotStation>();
     for (const d of districts) {
         for (const s of d.stations) {
-            if (s.stationStatus !== 1) continue;
             byId.set(stationId(s), toSnapshotStation(s, d.districtName, coordinates, cameras));
         }
     }
