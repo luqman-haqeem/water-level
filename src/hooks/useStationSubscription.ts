@@ -1,43 +1,69 @@
-import { useState, useCallback } from "react";
+import { useState } from "react";
 import {
     subscribeToStation,
     unsubscribeFromStation,
     isSubscribedToStation,
     type SubscribeResult,
 } from "@/services/notificationService";
-import { canReceivePush } from "@/utils/pushSupport";
+import { useToast } from "@/hooks/use-toast";
+import { canReceivePush, getPushSupport } from "@/utils/pushSupport";
+import type { SubscriptionDialogsProps } from "@/components/SubscriptionDialogs";
+import type { Status } from "../../convex/lib/stationRules";
+
+interface UseStationSubscriptionInput {
+    stationId: string;
+    /** Shown in the toasts, and stored alongside the ID. */
+    stationName: string;
+    /** Recorded on the `station_watched` event. */
+    district?: string;
+    /** The Status the Station rules give; Stale and Offline are already `Unknown`. */
+    status: Status;
+    currentLevel: number | null | undefined;
+}
 
 interface UseStationSubscriptionReturn {
     isSubscribed: boolean;
-    subscribe: () => Promise<SubscribeResult>;
-    unsubscribe: () => Promise<void>;
     isLoading: boolean;
+    /** The visitor has blocked notifications. Read at render, so it can lag a mid-session change. */
+    isBlocked: boolean;
+    toggle: () => void;
+    /** Spread onto `<SubscriptionDialogs />`. */
+    dialogProps: SubscriptionDialogsProps;
 }
 
+const BLOCKED_TOAST = {
+    title: "Notifications blocked",
+    description: "Notifications blocked \u2014 enable in browser settings",
+};
+
+const readPermission = (): NotificationPermission =>
+    typeof Notification !== "undefined" ? Notification.permission : "default";
+
 /**
- * Custom hook to manage station notification subscription state.
- * Uses localStorage for optimistic UI and syncs with OneSignal.
+ * The whole subscribe flow for one Station: what the bell shows, and what
+ * tapping it does.
  *
  * A station only reads as subscribed when this device can actually receive
  * push (supported platform + granted permission). Otherwise an iOS Safari tab,
  * or a browser whose permission was later revoked, would show "Alerts On" for
  * alerts that can never arrive (#78).
- *
- * @param stationId - The station's Convex document ID
- * @param stationName - Human-readable station name, stored alongside ID for display
- * @param district - District name, recorded on the `station_watched` event
  */
-export function useStationSubscription(
-    stationId: string,
-    stationName: string = "Unknown Station",
-    district?: string
-): UseStationSubscriptionReturn {
-    const [isSubscribed, setIsSubscribed] = useState<boolean>(() =>
-        isSubscribedToStation(stationId) && canReceivePush()
-    );
-    const [isLoading, setIsLoading] = useState(false);
+export function useStationSubscription({
+    stationId,
+    stationName,
+    district,
+    status,
+    currentLevel,
+}: UseStationSubscriptionInput): UseStationSubscriptionReturn {
+    const readSubscribed = () => isSubscribedToStation(stationId) && canReceivePush();
 
-    const subscribe = useCallback(async (): Promise<SubscribeResult> => {
+    const [isSubscribed, setIsSubscribed] = useState<boolean>(readSubscribed);
+    const [isLoading, setIsLoading] = useState(false);
+    const [iosInstallOpen, setIosInstallOpen] = useState(false);
+    const [permissionOpen, setPermissionOpen] = useState(false);
+    const { toast } = useToast();
+
+    const requestSubscription = async (): Promise<SubscribeResult> => {
         setIsLoading(true);
         setIsSubscribed(true); // optimistic update
         try {
@@ -48,31 +74,98 @@ export function useStationSubscription(
             }
             return result;
         } catch {
-            // revert on error
-            setIsSubscribed(isSubscribedToStation(stationId) && canReceivePush());
+            setIsSubscribed(readSubscribed());
             return { permissionGranted: false, reason: "unavailable" };
         } finally {
             setIsLoading(false);
         }
-    }, [stationId, stationName, district]);
+    };
 
-    const unsubscribe = useCallback(async () => {
+    const subscribe = async () => {
+        const result = await requestSubscription();
+        if (result.permissionGranted) {
+            if (status === "Danger") {
+                toast({
+                    title: `\u26A0\uFE0F ${stationName} is currently at Danger level`,
+                    description: `Current level: ${currentLevel ?? "unknown"}m`,
+                });
+            } else {
+                toast({
+                    title: `\uD83D\uDD14 Subscribed to ${stationName}`,
+                    description: "You'll receive alerts when this station reaches danger level",
+                });
+            }
+        } else if (result.reason === "denied") {
+            toast(BLOCKED_TOAST);
+        } else {
+            toast({
+                title: "Alerts not turned on",
+                description: "We couldn't set up notifications on this device. Please try again.",
+            });
+        }
+    };
+
+    const unsubscribe = async () => {
         setIsLoading(true);
         setIsSubscribed(false); // optimistic update
+        // Said straight away; a background failure only puts the bell back.
+        toast({
+            title: `\uD83D\uDD15 Unsubscribed from ${stationName}`,
+            description: "You'll no longer receive alerts for this station",
+        });
         try {
             await unsubscribeFromStation(stationId);
         } catch {
-            // revert on error
-            setIsSubscribed(isSubscribedToStation(stationId) && canReceivePush());
+            setIsSubscribed(readSubscribed());
         } finally {
             setIsLoading(false);
         }
-    }, [stationId]);
+    };
+
+    const toggle = () => {
+        if (isSubscribed) {
+            void unsubscribe();
+            return;
+        }
+
+        const support = getPushSupport();
+        if (support === "ios-install-required") {
+            setIosInstallOpen(true);
+            return;
+        }
+        if (support === "unsupported") {
+            toast({
+                title: "Alerts not available",
+                description: "This browser can't receive push notifications.",
+            });
+            return;
+        }
+
+        // Read again at click time: the visitor may have changed it since the last render.
+        const permission = readPermission();
+        if (permission === "denied") {
+            toast(BLOCKED_TOAST);
+            return;
+        }
+        if (permission === "default") {
+            setPermissionOpen(true);
+            return;
+        }
+        void subscribe();
+    };
 
     return {
         isSubscribed,
-        subscribe,
-        unsubscribe,
         isLoading,
+        isBlocked: readPermission() === "denied",
+        toggle,
+        dialogProps: {
+            stationId,
+            iosInstallOpen,
+            onIosInstallOpenChange: setIosInstallOpen,
+            permissionOpen,
+            onPermissionOpenChange: setPermissionOpen,
+            onPermissionConfirm: () => void subscribe(),
+        },
     };
 }

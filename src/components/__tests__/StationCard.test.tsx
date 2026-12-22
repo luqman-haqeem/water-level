@@ -1,30 +1,15 @@
-import { render, screen, fireEvent } from "@testing-library/react";
+import { act, render, screen, fireEvent } from "@testing-library/react";
 import StationCard from "@/components/StationCard";
 
-// Mock useStationSubscription hook
-const mockSubscribe = vi.fn().mockResolvedValue({ permissionGranted: true });
-const mockUnsubscribe = vi.fn().mockResolvedValue(undefined);
+// The real hook runs; only the notification service behind it is faked
+const mockSubscribe = vi.fn();
+const mockUnsubscribe = vi.fn();
 let mockIsSubscribed = false;
 
-vi.mock("@/hooks/useStationSubscription", () => ({
-    useStationSubscription: () => ({
-        isSubscribed: mockIsSubscribed,
-        subscribe: mockSubscribe,
-        unsubscribe: mockUnsubscribe,
-        isLoading: false,
-    }),
-}));
-
-// Mock react-onesignal
-vi.mock("react-onesignal", () => ({
-    default: {
-        User: {
-            PushSubscription: { optedIn: true },
-            addTag: vi.fn(),
-            removeTag: vi.fn(),
-        },
-        Notifications: { permission: true },
-    },
+vi.mock("@/services/notificationService", () => ({
+    subscribeToStation: (...args: unknown[]) => mockSubscribe(...args),
+    unsubscribeFromStation: (...args: unknown[]) => mockUnsubscribe(...args),
+    isSubscribedToStation: () => mockIsSubscribed,
 }));
 
 // Mock MicroTrendChart to avoid Convex dependency
@@ -86,6 +71,8 @@ const mockStation = {
 describe("StationCard - Bell Icon", () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        mockSubscribe.mockResolvedValue({ permissionGranted: true });
+        mockUnsubscribe.mockResolvedValue(undefined);
         mockIsSubscribed = false;
         mockPushSupport = "supported";
     });
@@ -139,7 +126,7 @@ describe("StationCard - Bell Icon", () => {
         expect(bellButton).toHaveAttribute("data-subscribed", "true");
     });
 
-    it("clicking bell calls subscribe when not subscribed", () => {
+    it("clicking bell calls subscribe when not subscribed", async () => {
         mockIsSubscribed = false;
 
         render(
@@ -153,7 +140,7 @@ describe("StationCard - Bell Icon", () => {
         const bellButton = screen.getByRole("button", {
             name: /notification/i,
         });
-        fireEvent.click(bellButton);
+        await act(async () => fireEvent.click(bellButton));
 
         expect(mockSubscribe).toHaveBeenCalled();
     });
@@ -192,7 +179,7 @@ describe("StationCard - Bell Icon", () => {
         expect(screen.queryByTestId("ios-install-dialog")).not.toBeInTheDocument();
     });
 
-    it("clicking bell calls unsubscribe when subscribed", () => {
+    it("clicking bell calls unsubscribe when subscribed", async () => {
         mockIsSubscribed = true;
 
         render(
@@ -206,12 +193,12 @@ describe("StationCard - Bell Icon", () => {
         const bellButton = screen.getByRole("button", {
             name: /notification/i,
         });
-        fireEvent.click(bellButton);
+        await act(async () => fireEvent.click(bellButton));
 
         expect(mockUnsubscribe).toHaveBeenCalled();
     });
 
-    it("bell click does NOT trigger the card's onSelect handler (stopPropagation)", () => {
+    it("bell click does NOT trigger the card's onSelect handler (stopPropagation)", async () => {
         const mockOnSelect = vi.fn();
 
         render(
@@ -225,7 +212,7 @@ describe("StationCard - Bell Icon", () => {
         const bellButton = screen.getByRole("button", {
             name: /notification/i,
         });
-        fireEvent.click(bellButton);
+        await act(async () => fireEvent.click(bellButton));
 
         expect(mockOnSelect).not.toHaveBeenCalled();
     });

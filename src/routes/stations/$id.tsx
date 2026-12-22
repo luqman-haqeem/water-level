@@ -19,14 +19,11 @@ import { useFilter } from "@/lib/FilterContext";
 import MiniTrendChart from "@/components/MiniTrendChart";
 import { useEffect } from "react";
 import { useStationSubscription } from "@/hooks/useStationSubscription";
-import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
-import NotificationPermissionDialog from "@/components/NotificationPermissionDialog";
+import SubscriptionDialogs from "@/components/SubscriptionDialogs";
 import { cameraFrameUrl, NO_FRAME_IMAGE } from "@/lib/cameraImageUrl";
 import { snapshotBaseUrl } from "@/lib/snapshotEnv";
 import { formatThreshold } from "@/lib/thresholds";
-import IosInstallDialog from "@/components/IosInstallDialog";
-import { getPushSupport } from "@/utils/pushSupport";
 import { track, trackAlertOpenFromUrl } from "@/lib/analytics";
 
 // Severity colour for the hero number
@@ -127,8 +124,6 @@ export function StationDetailRoute() {
 
     const [isFullscreenOpen, setIsFullscreenOpen] = useState(false);
     const [fullscreenImageSrc, setFullscreenImageSrc] = useState("");
-    const [showPermDialog, setShowPermDialog] = useState(false);
-    const [showIosDialog, setShowIosDialog] = useState(false);
     const [showDetailHint, setShowDetailHint] = useState(
         () => localStorage.getItem("hint-detail-dismissed") !== "true"
     );
@@ -153,88 +148,22 @@ export function StationDetailRoute() {
         };
     }, [currentStation]);
 
-    const { isSubscribed, subscribe, unsubscribe } = useStationSubscription(
-        stationId || "",
-        currentStation?.station_name || "Unknown Station",
-        currentStation?.districts?.name
-    );
-
     // Attribute opens that came from a push notification (#75)
     useEffect(() => {
         if (stationId) trackAlertOpenFromUrl(stationId);
     }, [stationId]);
-    const { toast } = useToast();
 
     const evaluation = currentStation ? evaluateStation(currentStation, now) : null;
     const status: Status = evaluation?.status ?? "Unknown";
     const stale = evaluation?.isStale ?? false;
 
-    const doSubscribe = async () => {
-        const result = await subscribe();
-        if (result.permissionGranted) {
-            if (status === "Danger") {
-                toast({
-                    title: `\u26A0\uFE0F ${currentStation?.station_name} is currently at Danger level`,
-                    description: `Current level: ${currentStation?.current_levels?.current_level ?? 'unknown'}m`,
-                });
-            } else {
-                toast({
-                    title: `\uD83D\uDD14 Subscribed to ${currentStation?.station_name}`,
-                    description: "You'll receive alerts when this station reaches danger level",
-                });
-            }
-        } else if (result.reason === "denied") {
-            toast({
-                title: "Notifications blocked",
-                description: "Notifications blocked \u2014 enable in browser settings",
-            });
-        } else {
-            toast({
-                title: "Alerts not turned on",
-                description: "We couldn't set up notifications on this device. Please try again.",
-            });
-        }
-    };
-
-    const handleSubscribeClick = () => {
-        if (isSubscribed) {
-            unsubscribe().catch(() => {
-                // silently handle background unsubscribe failure
-            });
-            toast({
-                title: `\uD83D\uDD15 Unsubscribed from ${currentStation?.station_name}`,
-                description: "You'll no longer receive alerts for this station",
-            });
-        } else {
-            const support = getPushSupport();
-            if (support === "ios-install-required") {
-                setShowIosDialog(true);
-                return;
-            }
-            if (support === "unsupported") {
-                toast({
-                    title: "Alerts not available",
-                    description: "This browser can't receive push notifications.",
-                });
-                return;
-            }
-            // Read permission at click time for accurate functional check
-            const permissionState = typeof Notification !== 'undefined' ? Notification.permission : 'default';
-            if (permissionState === 'denied') {
-                toast({
-                    title: "Notifications blocked",
-                    description: "Notifications blocked \u2014 enable in browser settings",
-                });
-                return;
-            }
-            if (permissionState === 'default') {
-                setShowPermDialog(true);
-                return;
-            }
-            // Permission already granted
-            doSubscribe();
-        }
-    };
+    const { isSubscribed, isBlocked, toggle, dialogProps } = useStationSubscription({
+        stationId: stationId || "",
+        stationName: currentStation?.station_name || "Unknown Station",
+        district: currentStation?.districts?.name,
+        status,
+        currentLevel: currentStation?.current_levels?.current_level,
+    });
 
     const navigateToStation = (direction: "next" | "prev") => {
         if (stationsData.length === 0 || currentIndex === -1) return;
@@ -304,8 +233,6 @@ export function StationDetailRoute() {
     // distance; the wording stays here.
     const thresholdDelta = evaluation ? describeThresholdDistance(evaluation.thresholdDistance, currentStation) : null;
     const heroLevelColor = HERO_LEVEL_COLOR[status];
-    // Render-time check for visual indicator (may be slightly stale if user changes permission mid-session)
-    const isDenied = typeof Notification !== 'undefined' && Notification.permission === 'denied';
 
     return (
         <>
@@ -332,7 +259,7 @@ export function StationDetailRoute() {
                     <Button
                         variant={isSubscribed ? "default" : "outline"}
                         size="sm"
-                        onClick={handleSubscribeClick}
+                        onClick={toggle}
                         className="shrink-0 gap-1.5"
                     >
                         {isSubscribed ? (
@@ -340,7 +267,7 @@ export function StationDetailRoute() {
                                 <BellRingIcon size="sm" className="text-current" />
                                 <span>Alerts On</span>
                             </>
-                        ) : isDenied ? (
+                        ) : isBlocked ? (
                             <>
                                 <BellOff className="h-4 w-4 opacity-50" />
                                 <span>Alerts Blocked</span>
@@ -596,16 +523,7 @@ export function StationDetailRoute() {
                 showControls={false}
             />
 
-            <IosInstallDialog
-                open={showIosDialog}
-                onOpenChange={setShowIosDialog}
-                stationId={stationId}
-            />
-            <NotificationPermissionDialog
-                open={showPermDialog}
-                onOpenChange={setShowPermDialog}
-                onConfirm={doSubscribe}
-            />
+            <SubscriptionDialogs {...dialogProps} />
         </>
     );
 }
