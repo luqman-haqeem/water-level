@@ -19,6 +19,7 @@ import {
 } from '@/components/icons/IconLibrary'
 import { useFilter, FilterOptions } from '../lib/FilterContext'
 import { STATUS_ORDER, type StatusCounts } from '@/lib/stationListQuery'
+import { STATUS_DOT_CLASS } from '@/lib/statusStyles'
 import { STATUS_LABEL, type Status } from '../../convex/lib/stationRules'
 
 interface AdvancedFilterProps {
@@ -28,14 +29,6 @@ interface AdvancedFilterProps {
     /** How many Stations match the current filters. */
     resultCount: number
     className?: string
-}
-
-const STATUS_DOT: Record<Status, string> = {
-    Normal: 'bg-normal',
-    Alert: 'bg-alert',
-    Warning: 'bg-warning',
-    Danger: 'bg-danger',
-    Unknown: 'bg-muted-foreground/50',
 }
 
 export default function AdvancedFilter({
@@ -168,7 +161,7 @@ export default function AdvancedFilter({
                                     className="justify-start theme-transition-colors"
                                 >
                                     <div className="flex items-center gap-2 w-full">
-                                        <span className={`w-2 h-2 rounded-full flex-shrink-0 ${STATUS_DOT[status]}`} aria-hidden="true" />
+                                        <span className={`w-2 h-2 rounded-full flex-shrink-0 ${STATUS_DOT_CLASS[status]}`} aria-hidden="true" />
                                         <span>{STATUS_LABEL[status]}</span>
                                         <Badge variant="secondary" className="ml-auto">
                                             {counts[status]}

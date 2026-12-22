@@ -39,6 +39,7 @@ const restoreFilters = (saved: Partial<Record<keyof FilterOptions, unknown>> | n
     return {
         ...DEFAULT_FILTERS,
         ...(saved as Partial<FilterOptions> | null),
+        districts: Array.isArray(saved?.districts) ? saved.districts : [],
         alertLevels: levels
             .map((entry) => STATUS_ORDER.find((status) => entry === status || entry === String(statusLevel(status))))
             .filter((status): status is Status => status !== undefined),

@@ -96,7 +96,7 @@ export function StationDetailRoute() {
     // The position the list page obtained, if any. Never requested here.
     const { coordinates: position } = useLocation();
     // The list page's order, so prev/next walks the list the visitor came from.
-    const stationsData = useMemo(
+    const orderedStations = useMemo(
         () => queryStations(stations ?? [], advancedFilters, { now, position }).ordered,
         [stations, advancedFilters, now, position]
     );
@@ -115,7 +115,7 @@ export function StationDetailRoute() {
     };
 
     // Find current station's position in the list for navigation
-    const currentIndex = stationsData.findIndex(
+    const currentIndex = orderedStations.findIndex(
         (s) => s.id.toString() === stationId
     );
 
@@ -213,22 +213,22 @@ export function StationDetailRoute() {
     };
 
     const navigateToStation = (direction: "next" | "prev") => {
-        if (stationsData.length === 0 || currentIndex === -1) return;
+        if (orderedStations.length === 0 || currentIndex === -1) return;
 
         let newIndex: number;
         if (direction === "next") {
             newIndex =
-                currentIndex + 1 >= stationsData.length
+                currentIndex + 1 >= orderedStations.length
                     ? 0
                     : currentIndex + 1;
         } else {
             newIndex =
                 currentIndex - 1 < 0
-                    ? stationsData.length - 1
+                    ? orderedStations.length - 1
                     : currentIndex - 1;
         }
 
-        const newStation = stationsData[newIndex];
+        const newStation = orderedStations[newIndex];
         if (newStation) {
             navigate({
                 to: "/stations/$id",
@@ -533,7 +533,7 @@ export function StationDetailRoute() {
                 </div>
 
                 {/* Mobile Navigation Footer - only shown when station list is available */}
-                {stationsData.length > 0 && currentIndex !== -1 && (
+                {orderedStations.length > 0 && currentIndex !== -1 && (
                     <footer className="border-t bg-background/95 backdrop-blur p-4 flex justify-between items-center md:hidden">
                         <Button
                             variant="outline"
@@ -548,7 +548,7 @@ export function StationDetailRoute() {
                                 Station {currentIndex + 1}
                             </div>
                             <div className="text-xs">
-                                of {stationsData.length}
+                                of {orderedStations.length}
                             </div>
                         </div>
                         <Button

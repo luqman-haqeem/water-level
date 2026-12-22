@@ -1,17 +1,18 @@
 import { useFilter } from '@/lib/FilterContext'
 import { STATUS_ORDER, type StatusCounts } from '@/lib/stationListQuery'
+import { STATUS_DOT_CLASS } from '@/lib/statusStyles'
 import type { Status } from '../../convex/lib/stationRules'
 
 interface StatusSummaryProps {
     counts: StatusCounts
 }
 
-const STATUS_CONFIG: Record<Status, { label: string; dotClass: string }> = {
-    Normal: { label: 'normal', dotClass: 'bg-normal' },
-    Alert: { label: 'alert', dotClass: 'bg-alert' },
-    Warning: { label: 'warning', dotClass: 'bg-warning' },
-    Danger: { label: 'danger', dotClass: 'bg-danger' },
-    Unknown: { label: 'no data', dotClass: 'bg-muted-foreground/50' },
+const SEGMENT_LABEL: Record<Status, string> = {
+    Normal: 'normal',
+    Alert: 'alert',
+    Warning: 'warning',
+    Danger: 'danger',
+    Unknown: 'no data',
 }
 
 export default function StatusSummary({ counts }: StatusSummaryProps) {
@@ -30,7 +31,6 @@ export default function StatusSummary({ counts }: StatusSummaryProps) {
     return (
         <div className="flex items-center gap-3 flex-wrap px-1 py-2">
             {STATUS_ORDER.map((status) => {
-                const config = STATUS_CONFIG[status]
                 const count = counts[status]
                 if (count === 0) return null
 
@@ -48,10 +48,10 @@ export default function StatusSummary({ counts }: StatusSummaryProps) {
                         }`}
                     >
                         <span
-                            className={`w-2 h-2 rounded-full flex-shrink-0 ${config.dotClass}`}
+                            className={`w-2 h-2 rounded-full flex-shrink-0 ${STATUS_DOT_CLASS[status]}`}
                             aria-hidden="true"
                         />
-                        <span>{count} {config.label}</span>
+                        <span>{count} {SEGMENT_LABEL[status]}</span>
                     </button>
                 )
             })}

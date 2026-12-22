@@ -53,7 +53,7 @@ describe("saved filters", () => {
         expect(open(saved).current.advancedFilters).toEqual(saved);
     });
 
-    it.each([["nothing", undefined], ["broken JSON", "{"], ["null", "null"], ["malformed fields", { alertLevels: "3", waterLevelRange: null }]])(
+    it.each([["nothing", undefined], ["broken JSON", "{"], ["null", "null"], ["malformed fields", { districts: null, alertLevels: "3", waterLevelRange: null }]])(
         "starts from the defaults with %s saved",
         (_name, saved) => {
             const filter = open(saved);

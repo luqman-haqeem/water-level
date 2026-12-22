@@ -72,7 +72,7 @@ describe("filters", () => {
         expect(run(mixed, { alertLevels: ["Danger", "Alert"] }).ids).toEqual(["alert", "danger"]);
     });
 
-    it("treats Stale and Offline Stations, and those with no Reading, as Unknown", () => {
+    it("treats Offline Stations, and those with a Stale or no Reading, as Unknown", () => {
         expect(run(mixed, { alertLevels: ["Unknown"], showOfflineStations: true }).ids).toEqual([
             "no-reading",
             "offline",
@@ -84,7 +84,7 @@ describe("filters", () => {
         expect(run(mixed, { showCameraOnly: true }).ids).toEqual(["danger"]);
     });
 
-    it("bounds the water level inclusively, leaving out Stations with no Reading", () => {
+    it("bounds the Reading inclusively, leaving out Stations with no Reading", () => {
         expect(run(mixed, { waterLevelRange: { min: 2, max: 3 } }).ids).toEqual(["alert", "warning"]);
         expect(run(mixed, { waterLevelRange: { min: 4, max: null } }).ids).toEqual(["danger", "stale"]);
         expect(run(mixed, { waterLevelRange: { min: null, max: 1 } }).ids).toEqual(["normal"]);
