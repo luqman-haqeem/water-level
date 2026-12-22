@@ -36,6 +36,10 @@ _Avoid_: inactive, disabled, dead
 The complete set of public data the app reads (stations, cameras, trends, meta), published together. A Snapshot can be fresh while some of the Readings in it are Stale.
 _Avoid_: feed, dump, export
 
+**Standby**:
+The backup publisher that publishes the Snapshot only when the primary's Snapshot is no longer fresh, and stands down when the primary recovers.
+_Avoid_: fallback, secondary
+
 ### Classification
 
 **Status**:
