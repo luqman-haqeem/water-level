@@ -2,7 +2,9 @@ import { useState } from 'react'
 import { Card, CardContent } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { cn } from '@/lib/utils'
-import formatTimestamp, { isStale } from '@/utils/timeUtils'
+import formatTimestamp from '@/utils/timeUtils'
+import { useNow } from '@/hooks/useNow'
+import { evaluateStation, type Status } from '../../convex/lib/stationRules'
 import { formatDistance } from '@/utils/locationUtils'
 import AlertLevelBadge from "@/components/AlertLevelBadge"
 import WaterLevelGauge from "@/components/WaterLevelGauge"
@@ -58,6 +60,22 @@ interface StationCardProps {
     distance?: number
 }
 
+const CARD_BG: Record<Status, string> = {
+    Unknown: 'opacity-60',
+    Normal: '',
+    Alert: 'bg-alert/5',
+    Warning: 'bg-warning/8',
+    Danger: 'bg-danger/10',
+};
+
+const LEVEL_COLOR: Record<Status, string> = {
+    Unknown: 'text-muted-foreground',
+    Normal: '',  // inherit default foreground
+    Alert: 'text-alert',
+    Warning: 'text-warning',
+    Danger: 'text-danger',
+};
+
 export default function StationCard({
     station,
     isSelected,
@@ -72,39 +90,18 @@ export default function StationCard({
     const [showPermDialog, setShowPermDialog] = useState(false);
     const [showIosDialog, setShowIosDialog] = useState(false);
 
-    const stale = isStale(station.current_levels?.updated_at);
-
-    const alertLevel = station.current_levels ? Number(station.current_levels.alert_level) : -1;
+    const now = useNow();
+    const { status, isStale: stale } = evaluateStation(station, now);
 
     // Severity styling: colour the data, not the container.
     // Normal cards are plain; only exceptions get visual treatment.
-    const getCardBg = () => {
-        if (stale || alertLevel < 0) return 'opacity-60';
-        switch (alertLevel) {
-            case 1: return 'bg-alert/5';
-            case 2: return 'bg-warning/8';
-            case 3: return 'bg-danger/10';
-            default: return '';
-        }
-    };
-
-    const getLevelColor = () => {
-        if (stale || alertLevel < 0) return 'text-muted-foreground';
-        switch (alertLevel) {
-            case 1: return 'text-alert';
-            case 2: return 'text-warning';
-            case 3: return 'text-danger';
-            default: return '';  // inherit default foreground
-        }
-    };
-
-    const cardBg = getCardBg();
-    const levelColor = getLevelColor();
+    const cardBg = CARD_BG[status];
+    const levelColor = LEVEL_COLOR[status];
 
     const doSubscribe = async () => {
         const result = await subscribe();
         if (result.permissionGranted) {
-            if (alertLevel === 3 && !stale) {
+            if (status === 'Danger') {
                 toast({
                     title: `\u26A0\uFE0F ${station.station_name} is currently at Danger level`,
                     description: `Current level: ${station.current_levels?.current_level ?? 'unknown'}m`,
@@ -246,7 +243,7 @@ export default function StationCard({
                             <MicroTrendChart
                                 stationId={station.id.toString()}
                                 currentLevel={station.current_levels?.current_level ?? 0}
-                                alertLevel={station.current_levels ? Number(station.current_levels.alert_level) : -1}
+                                status={status}
                                 normalLevel={station.normal_water_level}
                                 dangerLevel={station.danger_water_level}
                             />
@@ -256,7 +253,7 @@ export default function StationCard({
                         <div className="text-right">
                             <div className="flex items-center gap-1 justify-end">
                                 <AlertLevelBadge
-                                    alert_level={stale ? -1 : (station.current_levels ? Number(station.current_levels.alert_level) : -1)}
+                                    status={status}
                                     className="text-xs"
                                 />
                             </div>

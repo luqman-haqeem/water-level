@@ -1,6 +1,7 @@
 import { useMemo } from 'react'
 import { useFilter } from '@/lib/FilterContext'
-import { isStale } from '@/utils/timeUtils'
+import { useNow } from '@/hooks/useNow'
+import { evaluateStation, statusLevel, type Status } from '../../convex/lib/stationRules'
 
 interface StationForSummary {
     station_status: boolean
@@ -15,61 +16,41 @@ interface StatusSummaryProps {
     stations: StationForSummary[]
 }
 
-type StatusKey = 'normal' | 'alert' | 'warning' | 'danger' | 'noData'
+// Display order of the segments.
+const STATUS_ORDER: Status[] = ['Normal', 'Alert', 'Warning', 'Danger', 'Unknown']
 
-const STATUS_CONFIG: Record<StatusKey, { label: string; dotClass: string; filterValue: string }> = {
-    normal: { label: 'normal', dotClass: 'bg-normal', filterValue: '0' },
-    alert: { label: 'alert', dotClass: 'bg-alert', filterValue: '1' },
-    warning: { label: 'warning', dotClass: 'bg-warning', filterValue: '2' },
-    danger: { label: 'danger', dotClass: 'bg-danger', filterValue: '3' },
-    noData: { label: 'no data', dotClass: 'bg-muted-foreground/50', filterValue: '-1' },
+const STATUS_CONFIG: Record<Status, { label: string; dotClass: string }> = {
+    Normal: { label: 'normal', dotClass: 'bg-normal' },
+    Alert: { label: 'alert', dotClass: 'bg-alert' },
+    Warning: { label: 'warning', dotClass: 'bg-warning' },
+    Danger: { label: 'danger', dotClass: 'bg-danger' },
+    Unknown: { label: 'no data', dotClass: 'bg-muted-foreground/50' },
 }
 
 export default function StatusSummary({ stations }: StatusSummaryProps) {
     const { advancedFilters, updateAdvancedFilters } = useFilter()
 
+    const now = useNow()
+
     const counts = useMemo(() => {
-        const result: Record<StatusKey, number> = {
-            normal: 0,
-            alert: 0,
-            warning: 0,
-            danger: 0,
-            noData: 0,
+        const result: Record<Status, number> = {
+            Unknown: 0,
+            Normal: 0,
+            Alert: 0,
+            Warning: 0,
+            Danger: 0,
         }
 
         // Only count online stations
         const onlineStations = stations.filter(s => s.station_status)
 
+        // Bucket on the shown Status: Stale or missing data counts as "no data".
         for (const station of onlineStations) {
-            const alertLevel = station.current_levels?.alert_level
-            const updatedAt = station.current_levels?.updated_at
-
-            // Stale or missing data counts as "no data"
-            if (isStale(updatedAt) || alertLevel === undefined || alertLevel === null) {
-                result.noData++
-                continue
-            }
-
-            switch (alertLevel) {
-                case '0':
-                    result.normal++
-                    break
-                case '1':
-                    result.alert++
-                    break
-                case '2':
-                    result.warning++
-                    break
-                case '3':
-                    result.danger++
-                    break
-                default:
-                    result.noData++
-            }
+            result[evaluateStation(station, now).status]++
         }
 
         return result
-    }, [stations])
+    }, [stations, now])
 
     const handleSegmentClick = (filterValue: string) => {
         const currentLevels = advancedFilters.alertLevels
@@ -83,20 +64,21 @@ export default function StatusSummary({ stations }: StatusSummaryProps) {
 
     return (
         <div className="flex items-center gap-3 flex-wrap px-1 py-2">
-            {(Object.keys(STATUS_CONFIG) as StatusKey[]).map((key) => {
+            {STATUS_ORDER.map((key) => {
                 const config = STATUS_CONFIG[key]
+                const filterValue = String(statusLevel(key))
                 const count = counts[key]
                 if (count === 0) return null
 
                 const isActive =
                     advancedFilters.alertLevels.length === 1 &&
-                    advancedFilters.alertLevels[0] === config.filterValue
+                    advancedFilters.alertLevels[0] === filterValue
 
                 return (
                     <button
                         key={key}
                         type="button"
-                        onClick={() => handleSegmentClick(config.filterValue)}
+                        onClick={() => handleSegmentClick(filterValue)}
                         className={`flex items-center gap-1.5 text-sm transition-opacity ${
                             isActive ? 'opacity-100 font-medium' : 'opacity-70 hover:opacity-100'
                         }`}

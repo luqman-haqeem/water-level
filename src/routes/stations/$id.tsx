@@ -9,7 +9,9 @@ import AlertLevelBadge from "@/components/AlertLevelBadge";
 import WaterLevelGauge from "@/components/WaterLevelGauge";
 import LoadingSpinner from "@/components/LoadingSpinner";
 import { Badge } from "@/components/ui/badge";
-import formatTimestamp, { isStale } from "@/utils/timeUtils";
+import formatTimestamp from "@/utils/timeUtils";
+import { useNow } from "@/hooks/useNow";
+import { evaluateStation, statusLevel, type Status, type ThresholdDistance } from "../../../convex/lib/stationRules";
 import FullscreenModal from "@/components/FullscreenModal";
 import { useStationDetail } from "@/hooks/useStationDetail";
 import { useStations } from "@/hooks/useStations";
@@ -27,6 +29,52 @@ import IosInstallDialog from "@/components/IosInstallDialog";
 import { getPushSupport } from "@/utils/pushSupport";
 import { track, trackAlertOpenFromUrl } from "@/lib/analytics";
 
+// Severity colour for the hero number
+const HERO_LEVEL_COLOR: Record<Status, string> = {
+    Unknown: "text-muted-foreground",
+    Normal: "", // inherit default foreground
+    Alert: "text-alert",
+    Warning: "text-warning",
+    Danger: "text-danger",
+};
+
+type DeltaSeverity = "unknown" | "normal" | "alert" | "warning" | "danger";
+
+/**
+ * Words the Station rules' Threshold distance. The colour is the Threshold just below
+ * the one measured to, when the Station publishes it: below Danger with Warning
+ * reached reads as warning, below Warning with Alert reached as alert, and anything
+ * measured from under every published Threshold as normal.
+ */
+function describeThresholdDistance(
+    distance: ThresholdDistance,
+    station: {
+        current_levels: unknown;
+        alert_water_level: number | null;
+        warning_water_level: number | null;
+    }
+): { text: string; severity: DeltaSeverity } | null {
+    if (!station.current_levels) return null;
+    switch (distance.kind) {
+        case "none":
+            return { text: "No threshold levels published for this station", severity: "unknown" };
+        case "atOrAboveDanger":
+            return { text: "At or above Danger level", severity: "danger" };
+        case "below": {
+            const reached =
+                distance.threshold === "Danger"
+                    ? station.warning_water_level !== null && "warning"
+                    : distance.threshold === "Warning"
+                      ? station.alert_water_level !== null && "alert"
+                      : false;
+            return {
+                text: `${distance.metres.toFixed(2)}m below ${distance.threshold}`,
+                severity: reached || "normal",
+            };
+        }
+    }
+}
+
 export function StationDetailRoute() {
     const navigate = useNavigate();
     const { id: stationId } = useParams({ strict: false });
@@ -42,6 +90,7 @@ export function StationDetailRoute() {
     // Fetch full station list only for prev/next navigation (cached from list page visit)
     const { data: stations } = useStations();
     const { advancedFilters } = useFilter();
+    const now = useNow();
     const stationsData = useMemo(() => {
         if (!stations) return [];
         let list = [...stations];
@@ -55,7 +104,10 @@ export function StationDetailRoute() {
         }
         // Apply alert level filter
         if (advancedFilters.alertLevels.length > 0) {
-            list = list.filter((s) => advancedFilters.alertLevels.includes(s.current_levels?.alert_level || '0'));
+            // Same bucket as the list page: the shown Status, so Stale or missing is "No data".
+            list = list.filter((s) =>
+                advancedFilters.alertLevels.includes(String(statusLevel(evaluateStation(s, now).status)))
+            );
         }
         // Apply camera filter
         if (advancedFilters.showCameraOnly) {
@@ -71,7 +123,7 @@ export function StationDetailRoute() {
             });
         }
         return list;
-    }, [stations, advancedFilters]);
+    }, [stations, advancedFilters, now]);
 
     const [isFullscreenOpen, setIsFullscreenOpen] = useState(false);
     const [fullscreenImageSrc, setFullscreenImageSrc] = useState("");
@@ -113,15 +165,14 @@ export function StationDetailRoute() {
     }, [stationId]);
     const { toast } = useToast();
 
-    const stale = currentStation ? isStale(currentStation.current_levels?.updated_at) : false;
-    const alertLevel = currentStation?.current_levels
-        ? Number(currentStation.current_levels.alert_level)
-        : -1;
+    const evaluation = currentStation ? evaluateStation(currentStation, now) : null;
+    const status: Status = evaluation?.status ?? "Unknown";
+    const stale = evaluation?.isStale ?? false;
 
     const doSubscribe = async () => {
         const result = await subscribe();
         if (result.permissionGranted) {
-            if (alertLevel === 3 && !stale) {
+            if (status === "Danger") {
                 toast({
                     title: `\u26A0\uFE0F ${currentStation?.station_name} is currently at Danger level`,
                     description: `Current level: ${currentStation?.current_levels?.current_level ?? 'unknown'}m`,
@@ -249,51 +300,10 @@ export function StationDetailRoute() {
         );
     }
 
-    // Severity colour for the hero number
-    const getHeroLevelColor = () => {
-        if (stale || alertLevel < 0) return 'text-muted-foreground';
-        switch (alertLevel) {
-            case 1: return 'text-alert';
-            case 2: return 'text-warning';
-            case 3: return 'text-danger';
-            default: return '';  // inherit default foreground
-        }
-    };
-
-    // Plain-language delta to next threshold.
-    //
-    // Every branch here needs a threshold to subtract from, so an absent one is
-    // not a formatting problem but a "we cannot answer this" case. With the old
-    // `|| 0` thresholds the very first comparison (`level >= 0`) matched, and a
-    // station JPS publishes no thresholds for was told it was at or above Danger
-    // (#73). Now an absent threshold short-circuits to an honest message.
-    const getThresholdDelta = () => {
-        if (!currentStation.current_levels) return null;
-        const level = currentStation.current_levels.current_level;
-        const danger = currentStation.danger_water_level;
-        const warning = currentStation.warning_water_level;
-        const alert = currentStation.alert_water_level;
-
-        if (danger === null && warning === null && alert === null) {
-            return { text: 'No threshold levels published for this station', severity: 'unknown' };
-        }
-
-        if (danger !== null && level >= danger) return { text: 'At or above Danger level', severity: 'danger' };
-        if (danger !== null && warning !== null && level >= warning) return { text: `${(danger - level).toFixed(2)}m below Danger`, severity: 'warning' };
-        if (warning !== null && alert !== null && level >= alert) return { text: `${(warning - level).toFixed(2)}m below Warning`, severity: 'alert' };
-        // Below alert: the original code had two identical branches here (one for
-        // `level >= normal`, one for below it), so `normal` never affected the
-        // output. Kept as one branch.
-        if (alert !== null) return { text: `${(alert - level).toFixed(2)}m below Alert`, severity: 'normal' };
-        // Danger and/or warning known but alert absent: report against the
-        // lowest threshold we actually have rather than inventing one.
-        const nextUp = warning ?? danger!;
-        const nextLabel = warning !== null ? 'Warning' : 'Danger';
-        return { text: `${(nextUp - level).toFixed(2)}m below ${nextLabel}`, severity: 'normal' };
-    };
-
-    const thresholdDelta = getThresholdDelta();
-    const heroLevelColor = getHeroLevelColor();
+    // Plain-language delta to next threshold. The Station rules work out the
+    // distance; the wording stays here.
+    const thresholdDelta = evaluation ? describeThresholdDistance(evaluation.thresholdDistance, currentStation) : null;
+    const heroLevelColor = HERO_LEVEL_COLOR[status];
     // Render-time check for visual indicator (may be slightly stale if user changes permission mid-session)
     const isDenied = typeof Notification !== 'undefined' && Notification.permission === 'denied';
 
@@ -387,11 +397,7 @@ export function StationDetailRoute() {
                                 Current Water Level
                             </p>
                             <AlertLevelBadge
-                                alert_level={
-                                    stale ? -1 : (currentStation.current_levels
-                                        ? Number(currentStation.current_levels.alert_level)
-                                        : -1)
-                                }
+                                status={status}
                             />
                         </div>
                         <p className={cn("text-4xl font-bold tabular-nums", heroLevelColor)}>

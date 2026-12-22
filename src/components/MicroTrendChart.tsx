@@ -1,21 +1,32 @@
 import { useMemo } from 'react'
 import { cn } from '@/lib/utils'
 import { useStationTrend } from '@/hooks/useWaterLevelHistory'
+import type { Status } from '../../convex/lib/stationRules'
 
 interface MicroTrendChartProps {
     stationId: string
     currentLevel: number
-    alertLevel: number
+    /** The shown Status, so a Stale or Offline Station draws grey. */
+    status: Status
     /** null/undefined = JPS publishes no threshold for this station (#73). */
     normalLevel?: number | null
     dangerLevel?: number | null
     className?: string
 }
 
+// Unified status tokens
+const LINE_COLOR: Record<Status, string> = {
+    Unknown: 'stroke-muted-foreground',
+    Normal: 'stroke-normal',
+    Alert: 'stroke-alert',
+    Warning: 'stroke-warning',
+    Danger: 'stroke-danger',
+}
+
 export default function MicroTrendChart({
     stationId,
     currentLevel: _currentLevel,
-    alertLevel,
+    status,
     normalLevel,
     dangerLevel,
     className
@@ -67,18 +78,7 @@ export default function MicroTrendChart({
         return pathPoints.join(' ')
     }, [trendData, normalLevel, dangerLevel])
 
-    // Get line color based on alert level — unified status tokens
-    const getLineColor = (level: number) => {
-        switch (level) {
-            case 0: return 'stroke-normal'
-            case 1: return 'stroke-alert'
-            case 2: return 'stroke-warning'
-            case 3: return 'stroke-danger'
-            default: return 'stroke-muted-foreground'
-        }
-    }
-
-    const lineColor = getLineColor(alertLevel)
+    const lineColor = LINE_COLOR[status]
 
     // Loading state - show animated placeholder
     if (trendData === undefined) {

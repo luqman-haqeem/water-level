@@ -87,10 +87,17 @@ export function statusLevel(status: Status): -1 | 0 | 1 | 2 | 3 {
     return LEVEL[status];
 }
 
-/** The fields of a published Station these rules read. */
+/**
+ * The fields of a published Station these rules read. Looser than `PublishedStation`
+ * so callers holding older local copies of the type can pass them as they are.
+ */
 export interface StationRulesInput {
     station_status: boolean;
-    current_levels: { current_level: number; updated_at: string | number; alert_level: string } | null;
+    current_levels: {
+        current_level: number;
+        updated_at: string | number | null | undefined;
+        alert_level: string;
+    } | null;
     alert_water_level?: number | null;
     warning_water_level?: number | null;
     danger_water_level?: number | null;

@@ -1,8 +1,14 @@
-import { STALENESS_THRESHOLD_MS } from "@/utils/timeUtils";
 import type { SnapshotMeta } from "@/lib/snapshotTypes";
 
 /** Beyond this, meta.json's own attempt time means our pipeline stopped, not JPS. */
 export const SNAPSHOT_STALE_THRESHOLD_MS = 15 * 60 * 1000;
+
+/**
+ * Beyond this, JPS's own feed is lagging: three missed 15-minute cycles. It measures
+ * the age of JPS's data, not of a Station's Reading, so it is not the Station rules'
+ * Stale rule (#114) even though the number matches.
+ */
+export const JPS_LAGGING_THRESHOLD_MS = 45 * 60 * 1000;
 
 export type FreshnessState =
     | { kind: "fresh" }
@@ -33,7 +39,7 @@ export function getFreshnessState(
     if (now - Date.parse(meta.attemptedAt) > SNAPSHOT_STALE_THRESHOLD_MS) {
         return { kind: "snapshot-stale", attemptedAt: meta.attemptedAt };
     }
-    if (meta.jpsLastUpdate && now - Date.parse(meta.jpsLastUpdate) >= STALENESS_THRESHOLD_MS) {
+    if (meta.jpsLastUpdate && now - Date.parse(meta.jpsLastUpdate) >= JPS_LAGGING_THRESHOLD_MS) {
         return { kind: "jps-lagging", jpsLastUpdate: meta.jpsLastUpdate, attemptedAt: meta.attemptedAt };
     }
     return { kind: "fresh" };
