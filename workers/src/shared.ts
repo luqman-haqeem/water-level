@@ -42,7 +42,7 @@ export {
     type SyncStateLike,
     buildDataFiles,
     buildMetaFile,
-    envelope,
+    serializeEnvelope,
     metaFromSyncState,
 } from "../../convex/sync/snapshotBuilder";
 

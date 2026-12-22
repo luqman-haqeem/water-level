@@ -1,6 +1,6 @@
-import { JSON_CACHE_CONTROL, SNAPSHOT_KEYS, envelope, fetchWithRetry, type PublishedCamera } from "./shared";
+import { JSON_CACHE_CONTROL, SNAPSHOT_KEYS, serializeEnvelope, fetchWithRetry, type PublishedCamera } from "./shared";
 import { CAMERA_STATION_LINKS } from "./cameraLinks";
-import { readCameras } from "./cameraSync";
+import { readCameras } from "./snapshotFiles";
 import type { JpsDistrictSummary, RetryOverrides } from "./jps";
 
 const CCTV_IMAGE_BASE = "https://infobanjirjps.selangor.gov.my/InfoBanjir.WebAdmin/CCTV_Image";
@@ -83,7 +83,7 @@ export async function publishCameras(bucket: R2Bucket, cameras: PublishedCamera[
     const existing = new Map((await readCameras(bucket)).map((c) => [c.id, c.captured_at]));
     const merged = cameras.map((c) => ({ ...c, captured_at: existing.get(c.id) ?? null }));
 
-    await bucket.put(SNAPSHOT_KEYS.cameras, envelope(generatedAt, merged), {
+    await bucket.put(SNAPSHOT_KEYS.cameras, serializeEnvelope(generatedAt, merged), {
         httpMetadata: { contentType: "application/json", cacheControl: JSON_CACHE_CONTROL },
     });
 }

@@ -27,7 +27,7 @@ export interface PublishedCamera {
     id: string;
     jps_camera_id: string;
     camera_name: string;
-    /** JPS's own URL for the live frame. Empty when JPS has none. */
+    /** JPS's own URL for the live frame. */
     img_url: string;
     districts: { name: string };
     /** JPS id of the Station this camera watches, when known. */

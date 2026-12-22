@@ -2,7 +2,7 @@ import {
     JSON_CACHE_CONTROL,
     SNAPSHOT_KEYS,
     buildMetaFile,
-    envelope,
+    serializeEnvelope,
     metaFromSyncState,
     type PublishedStation,
     type SnapshotFile,
@@ -37,8 +37,8 @@ export async function publishSnapshot(
         generatedAt: string;
     }
 ): Promise<void> {
-    await putJson(bucket, { key: SNAPSHOT_KEYS.trends, body: envelope(input.generatedAt, input.trends) });
-    await putJson(bucket, { key: SNAPSHOT_KEYS.stations, body: envelope(input.generatedAt, input.stations) });
+    await putJson(bucket, { key: SNAPSHOT_KEYS.trends, body: serializeEnvelope(input.generatedAt, input.trends) });
+    await putJson(bucket, { key: SNAPSHOT_KEYS.stations, body: serializeEnvelope(input.generatedAt, input.stations) });
     await publishMeta(bucket, input.state, input.attemptedAt);
 }
 

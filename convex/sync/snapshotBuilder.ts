@@ -59,7 +59,7 @@ export interface SyncStateLike {
     lastError?: string;
 }
 
-export function envelope<T>(generatedAt: string, items: T): string {
+export function serializeEnvelope<T>(generatedAt: string, items: T): string {
     const body: SnapshotEnvelope<T> = { generatedAt, items };
     return JSON.stringify(body);
 }
@@ -72,9 +72,9 @@ export function buildDataFiles(input: {
     generatedAt: string;
 }): SnapshotFile[] {
     return [
-        { key: SNAPSHOT_KEYS.trends, body: envelope(input.generatedAt, input.trends) },
-        { key: SNAPSHOT_KEYS.cameras, body: envelope(input.generatedAt, input.cameras) },
-        { key: SNAPSHOT_KEYS.stations, body: envelope(input.generatedAt, input.stations) },
+        { key: SNAPSHOT_KEYS.trends, body: serializeEnvelope(input.generatedAt, input.trends) },
+        { key: SNAPSHOT_KEYS.cameras, body: serializeEnvelope(input.generatedAt, input.cameras) },
+        { key: SNAPSHOT_KEYS.stations, body: serializeEnvelope(input.generatedAt, input.stations) },
     ];
 }
 

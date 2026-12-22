@@ -8,8 +8,8 @@ const crons = cronJobs();
 // `action`, which in Convex means anyone on the internet can invoke it — the
 // deployment URL is not a secret. Crons can call internal functions directly.
 
-// Standby publisher: publishes only when the Cloudflare Worker's snapshot has gone 45
-// minutes stale. Free-plan Worker cron is best-effort capacity, and two blackouts of
+// Standby publisher: publishes only when the Cloudflare Worker has not published for 45
+// minutes. Free-plan Worker cron is best-effort capacity, and two blackouts of
 // 3.5 h and 6 h were measured in five days.
 //
 // Registered unconditionally. Arming lives inside the handler, which reads meta.json and

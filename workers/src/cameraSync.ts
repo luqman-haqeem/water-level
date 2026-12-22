@@ -1,11 +1,10 @@
-export { readCameras } from "./snapshotFiles";
 import { readCameras } from "./snapshotFiles";
 import {
     IMAGE_CACHE_CONTROL,
     JSON_CACHE_CONTROL,
     SNAPSHOT_KEYS,
     cameraImageKey,
-    envelope,
+    serializeEnvelope,
     evaluateStation,
     fetchWithRetry,
     statusLevel,
@@ -223,7 +222,7 @@ export async function mirrorCameras(
             const next = all.map((c) => (mirrored.has(c.id) ? { ...c, captured_at: capturedAt } : c));
             await env.SNAPSHOT.put(
                 SNAPSHOT_KEYS.cameras,
-                envelope(capturedAt, next),
+                serializeEnvelope(capturedAt, next),
                 { httpMetadata: { contentType: "application/json", cacheControl: JSON_CACHE_CONTROL } }
             );
         } catch (error) {
