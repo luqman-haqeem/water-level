@@ -2,6 +2,7 @@ import { useMemo, useState, useCallback } from 'react'
 import { cn } from '@/lib/utils'
 import { haptics } from '@/utils/haptics'
 import { useStationTrend } from '@/hooks/useWaterLevelHistory'
+import type { Status } from '../../convex/lib/stationRules'
 import dayjs from 'dayjs'
 import utc from 'dayjs/plugin/utc'
 import timezone from 'dayjs/plugin/timezone'
@@ -26,14 +27,28 @@ interface MiniTrendChartProps {
         warning: number | null
         danger: number | null
     }
+    /**
+     * The shown Status, which colours the line, so a Stale or Offline Station draws
+     * grey (#114). Each point's dot keeps the Status it had when it was recorded.
+     */
+    status: Status
     height?: number
     className?: string
+}
+
+const LINE_COLOR: Record<Status, string> = {
+    Unknown: 'text-muted-foreground stroke-muted-foreground',
+    Normal: 'text-success stroke-success',
+    Alert: 'text-alert stroke-alert',
+    Warning: 'text-warning stroke-warning',
+    Danger: 'text-destructive stroke-destructive',
 }
 
 export default function MiniTrendChart({
     stationId,
     currentLevel: _currentLevel,
     thresholds,
+    status,
     height = 80,
     className
 }: MiniTrendChartProps) {
@@ -145,8 +160,7 @@ export default function MiniTrendChart({
         }
     }
 
-    const currentAlertLevel = chartData?.points[chartData.points.length - 1]?.alertLevel || 0
-    const lineColorClass = getAlertColor(currentAlertLevel)
+    const lineColorClass = LINE_COLOR[status]
 
     // Trend arrow component
     const TrendArrow = ({ direction, change }: { direction: string, change: number }) => {

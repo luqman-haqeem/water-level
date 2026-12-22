@@ -474,6 +474,7 @@ export function StationDetailRoute() {
                                     warning: currentStation.warning_water_level,
                                     danger: currentStation.danger_water_level,
                                 }}
+                                status={status}
                                 height={120}
                             />
                         </div>
