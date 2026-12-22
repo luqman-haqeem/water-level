@@ -1,14 +1,16 @@
-export { readCameras, type CameraEntry, type SnapshotReader } from "./snapshotFiles";
-import { readCameras, type CameraEntry } from "./snapshotFiles";
+export { readCameras } from "./snapshotFiles";
+import { readCameras } from "./snapshotFiles";
 import {
     IMAGE_CACHE_CONTROL,
     JSON_CACHE_CONTROL,
     SNAPSHOT_KEYS,
     cameraImageKey,
+    envelope,
     evaluateStation,
     fetchWithRetry,
     statusLevel,
-    type PublishedStation,
+    type PublishedCamera,
+    type StationsSnapshot,
 } from "./shared";
 import { readSyncState } from "./syncState";
 import type { RetryOverrides } from "./jps";
@@ -89,7 +91,7 @@ export async function readElevatedStations(bucket: R2Bucket, now: number): Promi
     const object = await bucket.get(KEYS.stations);
     if (!object) return new Set();
     try {
-        const parsed = JSON.parse(await object.text()) as { items?: PublishedStation[] };
+        const parsed = JSON.parse(await object.text()) as Partial<StationsSnapshot>;
         return new Set(
             (parsed.items ?? [])
                 .filter((s) => statusLevel(evaluateStation(s, now).status) >= statusLevel("Alert"))
@@ -115,7 +117,7 @@ export function sliceIndex(now: number): number {
  * Partitions by position, not by hash: every camera lands in exactly one slice and the
  * slices together cover the list with no gaps or repeats, whatever its length.
  */
-export function selectSlice(cameras: CameraEntry[], now: number): CameraEntry[] {
+export function selectSlice(cameras: PublishedCamera[], now: number): PublishedCamera[] {
     const slice = sliceIndex(now);
     return cameras.filter((_, i) => i % SLICE_COUNT === slice);
 }
@@ -221,7 +223,7 @@ export async function mirrorCameras(
             const next = all.map((c) => (mirrored.has(c.id) ? { ...c, captured_at: capturedAt } : c));
             await env.SNAPSHOT.put(
                 SNAPSHOT_KEYS.cameras,
-                JSON.stringify({ generatedAt: capturedAt, items: next }),
+                envelope(capturedAt, next),
                 { httpMetadata: { contentType: "application/json", cacheControl: JSON_CACHE_CONTROL } }
             );
         } catch (error) {

@@ -1,5 +1,5 @@
 import { useSnapshot } from "@/hooks/useSnapshot";
-import type { TrendsSnapshot, TrendPoint } from "@/lib/snapshotTypes";
+import type { TrendsSnapshot, TrendPoint } from "../../convex/lib/snapshotContract";
 
 const EMPTY: TrendPoint[] = [];
 

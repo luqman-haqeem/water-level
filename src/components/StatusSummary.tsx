@@ -2,18 +2,10 @@ import { useMemo } from 'react'
 import { useFilter } from '@/lib/FilterContext'
 import { useNow } from '@/hooks/useNow'
 import { evaluateStation, statusLevel, type Status } from '../../convex/lib/stationRules'
-
-interface StationForSummary {
-    station_status: boolean
-    current_levels: {
-        current_level: number
-        updated_at: string | number | undefined
-        alert_level: string
-    } | null
-}
+import type { PublishedStation } from '../../convex/lib/snapshotContract'
 
 interface StatusSummaryProps {
-    stations: StationForSummary[]
+    stations: Pick<PublishedStation, 'station_status' | 'current_levels'>[]
 }
 
 // Display order of the segments.

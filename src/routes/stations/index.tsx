@@ -14,34 +14,9 @@ import { useLocation } from "@/hooks/useLocation";
 import { calculateDistance, getLocationPermissionState } from "@/utils/locationUtils";
 import { useNow } from "@/hooks/useNow";
 import { evaluateStation, statusLevel } from "../../../convex/lib/stationRules";
+import { districtName } from "@/lib/districtName";
+import type { PublishedStation } from "../../../convex/lib/snapshotContract";
 import { getSubscribedStationIds } from "@/services/notificationService";
-import { Id } from "../../../convex/_generated/dataModel";
-
-interface StationData {
-    id: Id<"stations"> | number;
-    station_name: string;
-    latitude?: number;
-    longitude?: number;
-    districts: {
-        name: string;
-    };
-    current_levels: {
-        current_level: number;
-        updated_at: string | number | undefined;
-        alert_level: string;
-    } | null;
-    cameras: {
-        img_url: string | undefined;
-        jps_camera_id: string;
-        is_enabled: boolean;
-    } | null;
-    // null = JPS publishes no threshold for this station (#73).
-    normal_water_level: number | null;
-    alert_water_level: number | null;
-    warning_water_level: number | null;
-    danger_water_level: number | null;
-    station_status: boolean;
-}
 
 export function StationsRoute() {
     const navigate = useNavigate();
@@ -51,17 +26,15 @@ export function StationsRoute() {
     // Location services for nearest sorting
     const location = useLocation();
 
-    // Fetch data with Convex reactive subscriptions (auto-updates in real-time)
+    // From the Snapshot, polled
     const { data: stations, isLoading: isLoadingStations } = useStations();
 
     // Memoize stations data
     const stationsData = useMemo(() => {
-        if (!stations) return [] as StationData[];
+        if (!stations) return [];
         return [...stations].sort((a, b) => {
-            const idA = a.id.toString();
-            const idB = b.id.toString();
-            return idA.localeCompare(idB);
-        }) as StationData[];
+            return a.id.localeCompare(b.id);
+        });
     }, [stations]);
 
     // Get filter context
@@ -85,11 +58,11 @@ export function StationsRoute() {
 
     // Pre-compute district and alert level maps for faster filtering
     const { districtMap, alertLevelMap, sortedStations } = useMemo(() => {
-        const districtMap = new Map<string, StationData[]>();
-        const alertLevelMap = new Map<string, StationData[]>();
+        const districtMap = new Map<string, PublishedStation[]>();
+        const alertLevelMap = new Map<string, PublishedStation[]>();
 
         stationsData.forEach((station) => {
-            const district = station.districts.name;
+            const district = districtName(station);
             if (!districtMap.has(district)) {
                 districtMap.set(district, []);
             }
@@ -112,14 +85,14 @@ export function StationsRoute() {
 
     // Apply advanced filters
     const applyAdvancedFilters = useCallback(
-        (stations: StationData[], filters: FilterOptions) => {
+        (stations: PublishedStation[], filters: FilterOptions) => {
             let filtered =
                 filters.sortBy === "name" && filters.sortOrder === "asc"
                     ? [...sortedStations]
                     : [...stations];
 
             if (filters.districts.length > 0) {
-                const stationsInDistricts = new Set<StationData>();
+                const stationsInDistricts = new Set<PublishedStation>();
                 filters.districts.forEach((district) => {
                     const stationsInDistrict =
                         districtMap.get(district) || [];
@@ -131,7 +104,7 @@ export function StationsRoute() {
             }
 
             if (filters.alertLevels.length > 0) {
-                const stationsWithAlertLevels = new Set<StationData>();
+                const stationsWithAlertLevels = new Set<PublishedStation>();
                 filters.alertLevels.forEach((level) => {
                     const stationsAtLevel = alertLevelMap.get(level) || [];
                     stationsAtLevel.forEach((station) =>
@@ -203,8 +176,8 @@ export function StationsRoute() {
                             break;
                         }
                         case "district":
-                            comparison = a.districts.name.localeCompare(
-                                b.districts.name
+                            comparison = districtName(a).localeCompare(
+                                districtName(b)
                             );
                             break;
                         case "nearest":
@@ -309,17 +282,17 @@ export function StationsRoute() {
     const myStations = useMemo(() => {
         if (subscribedIds.length === 0) return [];
         return stationsData.filter((station) =>
-            subscribedIds.includes(station.id.toString())
+            subscribedIds.includes(station.id)
         );
     }, [stationsData, subscribedIds]);
 
     // Needs Attention section: shown at Alert or above, so neither Stale nor Offline
     const needsAttentionStations = useMemo(() => {
-        const myStationIds = new Set(myStations.map((s) => s.id.toString()));
+        const myStationIds = new Set(myStations.map((s) => s.id));
         return stationsData.filter((station) => {
             if (statusLevel(evaluateStation(station, now).status) < statusLevel("Alert")) return false;
             // Exclude stations already in My Stations
-            if (myStationIds.has(station.id.toString())) return false;
+            if (myStationIds.has(station.id)) return false;
             return true;
         });
     }, [stationsData, myStations, now]);
@@ -328,11 +301,11 @@ export function StationsRoute() {
     const filteredStations = useMemo(() => {
         // Build a set of IDs already shown in pinned sections
         const pinnedIds = new Set<string>();
-        myStations.forEach((s) => pinnedIds.add(s.id.toString()));
-        needsAttentionStations.forEach((s) => pinnedIds.add(s.id.toString()));
+        myStations.forEach((s) => pinnedIds.add(s.id));
+        needsAttentionStations.forEach((s) => pinnedIds.add(s.id));
 
         let result = displayedStations.filter(
-            (station) => !pinnedIds.has(station.id.toString())
+            (station) => !pinnedIds.has(station.id)
         );
 
         if (debouncedSearchTerm.trim()) {
@@ -341,7 +314,7 @@ export function StationsRoute() {
                 const stationNameLower =
                     station.station_name.toLowerCase();
                 const districtNameLower =
-                    station.districts.name.toLowerCase();
+                    districtName(station).toLowerCase();
                 return (
                     stationNameLower.includes(searchLower) ||
                     districtNameLower.includes(searchLower)
@@ -354,8 +327,8 @@ export function StationsRoute() {
 
     // Station click handler
     const handleStationClick = useCallback(
-        async (station: StationData) => {
-            navigate({ to: "/stations/$id", params: { id: station.id.toString() } });
+        async (station: PublishedStation) => {
+            navigate({ to: "/stations/$id", params: { id: station.id } });
         },
         [navigate]
     );
@@ -451,7 +424,7 @@ export function StationsRoute() {
 
                                     return (
                                         <StationCard
-                                            key={station.id.toString()}
+                                            key={station.id}
                                             station={station}
                                             isSelected={false}
                                             showGauge={false}
@@ -488,7 +461,7 @@ export function StationsRoute() {
 
                                     return (
                                         <StationCard
-                                            key={station.id.toString()}
+                                            key={station.id}
                                             station={station}
                                             isSelected={false}
                                             showGauge={false}
@@ -531,7 +504,7 @@ export function StationsRoute() {
 
                                 return (
                                     <StationCard
-                                        key={station.id.toString()}
+                                        key={station.id}
                                         station={station}
                                         isSelected={false}
                                         showGauge={false}

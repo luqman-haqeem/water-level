@@ -1,7 +1,6 @@
 import type { JpsDistrictSummary } from "./jps";
 import type { Coordinates } from "./coordinates";
-import type { SnapshotStation } from "./stationMapper";
-import type { StationCamera } from "./stationCameras";
+import type { PublishedStation, PublishedStationCamera } from "./shared";
 import type { SyncStateRow } from "./syncState";
 
 /**
@@ -26,7 +25,7 @@ const ageMs = (iso: string | undefined, now: number) =>
 
 export function shouldFetchCoordinates(
     previous: SyncStateRow | null,
-    published: SnapshotStation[] | null,
+    published: PublishedStation[] | null,
     now: number
 ): boolean {
     const hasPins = (published ?? []).some((s) => s.latitude && s.longitude);
@@ -41,11 +40,11 @@ export function shouldFetchCoordinates(
  * and alert levels are carried over exactly as published.
  */
 export function reusedStations(
-    published: SnapshotStation[],
+    published: PublishedStation[],
     reuse: JpsDistrictSummary[],
     coordinates: Coordinates,
-    cameras: Record<string, StationCamera>
-): SnapshotStation[] {
+    cameras: Record<string, PublishedStationCamera>
+): PublishedStation[] {
     const names = new Set(reuse.map((d) => d.district));
     return published
         .filter((s) => s.districts && names.has(s.districts.name))
@@ -61,8 +60,8 @@ export function reusedStations(
 }
 
 /** Fetched stations win over reused ones; output sorted by id, as `buildStations` does. */
-export function mergeStations(fetched: SnapshotStation[], reused: SnapshotStation[]): SnapshotStation[] {
-    const byId = new Map<string, SnapshotStation>();
+export function mergeStations(fetched: PublishedStation[], reused: PublishedStation[]): PublishedStation[] {
+    const byId = new Map<string, PublishedStation>();
     for (const s of reused) byId.set(s.id, s);
     for (const s of fetched) byId.set(s.id, s);
     return [...byId.values()].sort((a, b) => Number(a.id) - Number(b.id));

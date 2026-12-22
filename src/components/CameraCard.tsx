@@ -7,24 +7,13 @@ import {
     CameraIcon,
     LocationIcon,
 } from '@/components/icons/IconLibrary'
-import { Id } from "../../convex/_generated/dataModel"
 import { cameraFrameUrl, NO_FRAME_IMAGE } from "@/lib/cameraImageUrl"
 import { snapshotBaseUrl } from "@/lib/snapshotEnv"
 import formatTimestamp from "@/utils/timeUtils"
-
-interface Camera {
-    id: Id<"cameras"> | number
-    camera_name: string
-    img_url: string | undefined
-    jps_camera_id: string
-    captured_at?: string | null
-    districts: {
-        name: string
-    }
-}
+import type { PublishedCamera } from "../../convex/lib/snapshotContract"
 
 interface CameraCardProps {
-    camera: Camera
+    camera: PublishedCamera
     onImageClick?: (imageUrl: string) => void
     className?: string
 }

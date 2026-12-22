@@ -1,4 +1,4 @@
-import type { Trends } from "./trends";
+import type { Trends } from "./shared";
 
 /**
  * Long-term water level history (#80), kept in R2 alongside the snapshot.

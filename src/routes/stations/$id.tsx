@@ -12,6 +12,7 @@ import { Badge } from "@/components/ui/badge";
 import formatTimestamp from "@/utils/timeUtils";
 import { useNow } from "@/hooks/useNow";
 import { evaluateStation, statusLevel, type Status, type ThresholdDistance } from "../../../convex/lib/stationRules";
+import { districtName } from "@/lib/districtName";
 import FullscreenModal from "@/components/FullscreenModal";
 import { useStationDetail } from "@/hooks/useStationDetail";
 import { useStations } from "@/hooks/useStations";
@@ -100,7 +101,7 @@ export function StationDetailRoute() {
         }
         // Apply district filter
         if (advancedFilters.districts.length > 0) {
-            list = list.filter((s) => advancedFilters.districts.includes(s.districts.name));
+            list = list.filter((s) => advancedFilters.districts.includes(districtName(s)));
         }
         // Apply alert level filter
         if (advancedFilters.alertLevels.length > 0) {
@@ -140,7 +141,7 @@ export function StationDetailRoute() {
 
     // Find current station's position in the list for navigation
     const currentIndex = stationsData.findIndex(
-        (s) => s.id.toString() === stationId
+        (s) => s.id === stationId
     );
 
     // Update document title
@@ -256,7 +257,7 @@ export function StationDetailRoute() {
         if (newStation) {
             navigate({
                 to: "/stations/$id",
-                params: { id: newStation.id.toString() },
+                params: { id: newStation.id },
             });
         }
     };
@@ -326,7 +327,7 @@ export function StationDetailRoute() {
                             {currentStation.station_name}
                         </h1>
                         <p className="text-sm text-muted-foreground">
-                            {currentStation.districts.name}
+                            {districtName(currentStation)}
                         </p>
                     </div>
                     <Button
@@ -464,7 +465,7 @@ export function StationDetailRoute() {
                                 3-Hour Water Level Trend
                             </p>
                             <MiniTrendChart
-                                stationId={currentStation.id.toString()}
+                                stationId={currentStation.id}
                                 currentLevel={
                                     currentStation.current_levels?.current_level || 0
                                 }

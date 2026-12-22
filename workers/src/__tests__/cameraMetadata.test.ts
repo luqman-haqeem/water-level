@@ -3,7 +3,8 @@ import { env } from "cloudflare:test";
 import { SNAPSHOT_KEYS } from "../shared";
 import { fetchCameras, publishCameras } from "../cameraMetadata";
 import { CAMERA_STATION_LINKS, camerasForStations } from "../cameraLinks";
-import { readElevatedStations, selectSlice, mirrorCameras, type CameraEntry } from "../cameraSync";
+import { readElevatedStations, selectSlice, mirrorCameras } from "../cameraSync";
+import { publishedCamera } from "./fixtures";
 import { SYNC_STATE_KEY } from "../syncState";
 
 const retry = { sleep: async () => {} };
@@ -59,10 +60,10 @@ describe("fetchCameras", () => {
 
 describe("publishCameras", () => {
     it("preserves captured_at, which belongs to the mirror", async () => {
-        const existing: CameraEntry = { id: "25", jps_camera_id: "25", captured_at: "2026-09-06T01:00:00.000Z" };
+        const existing = publishedCamera("25", { captured_at: "2026-09-06T01:00:00.000Z" });
         await env.SNAPSHOT.put(SNAPSHOT_KEYS.cameras, JSON.stringify({ generatedAt: "x", items: [existing] }));
 
-        await publishCameras(env.SNAPSHOT, [{ id: "25", jps_camera_id: "25", captured_at: null }], "now");
+        await publishCameras(env.SNAPSHOT, [publishedCamera("25")], "now");
 
         const items = JSON.parse(await (await env.SNAPSHOT.get(SNAPSHOT_KEYS.cameras))!.text()).items;
         // Nulling it would tell the UI every frame is of unknown age until the rotation
@@ -106,10 +107,10 @@ describe("prioritising cameras on a rising river", () => {
     });
 
     it("mirrors an elevated camera even when the rotation would skip it", async () => {
-        const cameras: CameraEntry[] = [
-            { id: "0", jps_camera_id: "0", captured_at: null },
-            { id: "1", jps_camera_id: "1", captured_at: null, station_id: "S1" },
-            { id: "2", jps_camera_id: "2", captured_at: null },
+        const cameras = [
+            publishedCamera("0"),
+            publishedCamera("1", { station_id: "S1" }),
+            publishedCamera("2"),
         ];
         await env.SNAPSHOT.put(SNAPSHOT_KEYS.cameras, JSON.stringify({ generatedAt: "x", items: cameras }));
         await env.SNAPSHOT.put(SNAPSHOT_KEYS.stations, JSON.stringify({ items: [

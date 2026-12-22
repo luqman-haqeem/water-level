@@ -17,31 +17,14 @@ import {
     CameraIcon,
     TimeIcon
 } from '@/components/icons/IconLibrary'
-import { Id } from "../../convex/_generated/dataModel"
 import { useFilter, FilterOptions } from '../lib/FilterContext'
 import { useNow } from '@/hooks/useNow'
 import { STATUS_LABEL, evaluateStation, parseStatus, statusLevel } from '../../convex/lib/stationRules'
-
-// Remove the duplicate FilterOptions interface since it's now imported from FilterContext
-interface Station {
-    id: Id<"stations"> | number
-    station_name: string
-    districts: { name: string }
-    current_levels: {
-        current_level: number
-        updated_at: string | number | undefined
-        alert_level: string
-    } | null
-    cameras: {
-        img_url: string | undefined
-        jps_camera_id: string
-        is_enabled: boolean
-    } | null
-    station_status: boolean
-}
+import { districtName } from '@/lib/districtName'
+import type { PublishedStation } from '../../convex/lib/snapshotContract'
 
 interface AdvancedFilterProps {
-    stations: Station[]
+    stations: PublishedStation[]
     className?: string
 }
 
@@ -56,7 +39,7 @@ export default function AdvancedFilter({
 
     // Get unique districts
     const availableDistricts = useMemo(() => {
-        const districts = new Set(stations.map(station => station.districts.name))
+        const districts = new Set(stations.map(station => districtName(station)))
         return Array.from(districts).sort()
     }, [stations])
 
@@ -77,13 +60,13 @@ export default function AdvancedFilter({
     }, [stations, filters.showOfflineStations, now])
 
     // Helper function to apply filters to stations
-    const applyFiltersToStations = useCallback((stationsToFilter: Station[], filtersToApply: FilterOptions) => {
+    const applyFiltersToStations = useCallback((stationsToFilter: PublishedStation[], filtersToApply: FilterOptions) => {
         let filtered = [...stationsToFilter]
 
         // District filter
         if (filtersToApply.districts.length > 0) {
             filtered = filtered.filter(station =>
-                filtersToApply.districts.includes(station.districts.name)
+                filtersToApply.districts.includes(districtName(station))
             )
         }
 
@@ -137,7 +120,7 @@ export default function AdvancedFilter({
                     break
                 }
                 case 'district':
-                    comparison = a.districts.name.localeCompare(b.districts.name)
+                    comparison = districtName(a).localeCompare(districtName(b))
                     break
             }
 

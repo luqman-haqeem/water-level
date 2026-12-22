@@ -2,6 +2,7 @@ import type { Config, Context } from "https://edge.netlify.com/v1/mod.ts";
 import { ImageResponse } from "https://deno.land/x/og_edge@0.0.6/mod.ts";
 import React from "https://esm.sh/react@18.2.0";
 import { evaluateStation, type Status } from "../../convex/lib/stationRules.ts";
+import type { PublishedStation, SnapshotEnvelope } from "../../convex/lib/snapshotContract.ts";
 
 // Styles for the Open Graph image
 const STYLES = {
@@ -223,14 +224,10 @@ function formatDateTime(dateString?: string) {
     }
 }
 
-interface SnapshotStationForOg {
-    id: string;
-    station_name: string;
-    districts: { name: string };
-    current_levels: { current_level: number; alert_level: string; updated_at?: string } | null;
-    cameras: { jps_camera_id: string; is_enabled: boolean } | null;
-    station_status: boolean;
-}
+type StationForOg = Pick<
+    PublishedStation,
+    "id" | "station_name" | "districts" | "current_levels" | "cameras" | "station_status"
+>;
 
 const SNAPSHOT_BASE_URL = (Netlify.env.get("VITE_SNAPSHOT_BASE_URL") ?? "").replace(/\/+$/, "");
 
@@ -251,7 +248,7 @@ const SNAPSHOT_BASE_URL = (Netlify.env.get("VITE_SNAPSHOT_BASE_URL") ?? "").repl
  * Convex HTTP API, which is why this endpoint returned 502 in production.
  * Returns null if the snapshot is unreachable or the id is unknown.
  */
-async function getStationFromSnapshot(stationId: string): Promise<SnapshotStationForOg | null> {
+async function getStationFromSnapshot(stationId: string): Promise<StationForOg | null> {
     if (!SNAPSHOT_BASE_URL) {
         console.error("VITE_SNAPSHOT_BASE_URL is not configured");
         return null;
@@ -264,7 +261,7 @@ async function getStationFromSnapshot(stationId: string): Promise<SnapshotStatio
             console.warn(`og-image: stations.json HTTP ${response.status}`);
             return null;
         }
-        const body = (await response.json()) as { items: SnapshotStationForOg[] };
+        const body = (await response.json()) as SnapshotEnvelope<StationForOg[]>;
         return body.items.find((s) => s.id === stationId) ?? null;
     } catch (error) {
         console.warn("og-image: snapshot fetch failed", error);
@@ -307,7 +304,7 @@ export default async (request: Request, context: Context) => {
     }
 
     const stationName = station.station_name;
-    const district = station.districts.name;
+    const district = station.districts?.name ?? "Unknown";
     const currentLevel = station.current_levels?.current_level ?? 0;
     const updatedAt = station.current_levels?.updated_at;
     const isOnline = station.station_status;

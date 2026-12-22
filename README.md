@@ -25,7 +25,8 @@ Check it out live: [Water Level Monitoring System](https://riverlevel.netlify.ap
 
 - **Vite 6** - Fast build tool and dev server
 - **TanStack Router** - Type-safe client-side routing
-- **Convex** - Real-time backend and database
+- **Cloudflare Workers + R2** - Sync pipeline and static Snapshot storage
+- **Convex** - Standby publisher, for when the Workers stop
 - **Tailwind CSS** - Utility-first styling
 - **Radix UI / shadcn/ui** - Accessible UI components
 - **PostHog** - Product analytics
@@ -34,12 +35,13 @@ Check it out live: [Water Level Monitoring System](https://riverlevel.netlify.ap
 
 ### Data flow
 
-1. A Convex cron scrapes the JPS Selangor API every 5 minutes (skipping unchanged data) and stores readings in Convex.
-2. After each run it publishes `stations.json`, `cameras.json`, `trends.json` and `meta.json` to a Cloudflare R2 bucket served from `VITE_SNAPSHOT_BASE_URL` — the public URL of the bucket (an `https://pub-<hash>.r2.dev` subdomain, or `cdn.<domain>` once a custom domain is attached); CCTV frames are mirrored to `cam/{id}.jpg` every 15 minutes (5 minutes for stations at alert level or above).
+1. A Cloudflare Worker (`wl-sync`) reads the JPS Selangor API on a cron, skipping unchanged data.
+2. It publishes `stations.json`, `trends.json` and `meta.json` to a Cloudflare R2 bucket served from `VITE_SNAPSHOT_BASE_URL` — the public URL of the bucket (an `https://pub-<hash>.r2.dev` subdomain, or `cdn.<domain>` once a custom domain is attached). A second Worker (`wl-cameras`) owns `cameras.json` and mirrors CCTV frames to `cam/{id}.jpg`. The shape of these files is defined once, in `convex/lib/snapshotContract.ts`.
 3. The frontend reads only those static files (ETag-polled every 2 minutes, cached in localStorage and the service worker), so the site stays up when JPS is down and costs nothing under a traffic spike. The browser never connects to Convex.
-4. Danger push notifications (OneSignal) are still scheduled from the Convex scraper.
+4. `wl-sync` sends the Danger push notifications (OneSignal).
+5. If `wl-sync` stops publishing for 45 minutes, the Convex Standby publishes the same files until it recovers. It sends no notifications.
 
-See `docs/superpowers/specs/2026-08-29-resilient-read-path-design.md`.
+See `workers/README.md` and `docs/superpowers/plans/2026-09-02-cloudflare-workers-migration.md`.
 
 ## Getting Started
 
@@ -100,7 +102,8 @@ bun run build
 - **`src/services/`** - External service integrations (notifications)
 - **`src/utils/`** - Helper utilities
 - **`src/styles/`** - Global styles and Tailwind CSS configuration
-- **`convex/`** - Backend functions, schema, and data sync logic
+- **`workers/`** - Cloudflare Workers: water level sync, camera mirror, notifications
+- **`convex/`** - Standby publisher, plus the pure modules shared with the Workers and the web app
 - **`public/`** - Static assets and PWA manifest
 
 ## Deployment

@@ -15,7 +15,7 @@ directly.
 | `permission_granted` | `stationId` | after that prompt, when OneSignal reports opted in |
 | `permission_denied` | `stationId`, `dismissed` | after that prompt: `dismissed: false` = blocked, `true` = closed without choosing |
 | `ios_install_required_shown` | `stationId?` | `IosInstallDialog`, when an iOS browser tab taps the bell (#78) |
-| `alert_opened` | `stationId`, `alertLevel`, `minsSinceSent` | `/stations/$id` when the URL carries `?src=alert&level=…&sent=…`, added by `buildNotificationPayload` in `convex/notifications.ts`. The params are stripped after tracking. |
+| `alert_opened` | `stationId`, `alertLevel`, `minsSinceSent` | `/stations/$id` when the URL carries `?src=alert&level=…&sent=…`, added by `buildNotificationPayload` in `workers/src/notify.ts`. The params are stripped after tracking. |
 | `camera_opened` | `stationId?`, `cameraId?`, `source` | fullscreen camera on `/stations/$id` (`source: "station"`) and `/cameras` (`source: "cameras"`, no `stationId`) |
 | `location_granted` | — | `useLocation().requestLocation` |
 | `location_denied` | `reason`: `permission` \| `unsupported` | `useLocation().requestLocation` |

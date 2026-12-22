@@ -1,11 +1,11 @@
 import { describe, it, expect } from "vitest";
-import { appendTrends, type Trends } from "../trends";
+import { appendTrends } from "../trends";
 import { TRENDS_WINDOW_MS } from "../shared";
-import type { SnapshotStation } from "../stationMapper";
+import type { PublishedStation, Trends } from "../shared";
 
 const NOW = Date.parse("2026-09-05T12:00:00.000Z");
 
-function stationAt(iso: string | null, level = 1.5): SnapshotStation {
+function stationAt(iso: string | null, level = 1.5): PublishedStation {
     return {
         id: "160", station_name: "S", station_status: true, latitude: 0, longitude: 0,
         normal_water_level: null, alert_water_level: null, warning_water_level: null,

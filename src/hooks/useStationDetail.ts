@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { useSnapshot } from "@/hooks/useSnapshot";
-import type { StationsSnapshot } from "@/lib/snapshotTypes";
+import type { StationsSnapshot } from "../../convex/lib/snapshotContract";
 
 /** One station's details (same item shape as the list). */
 export function useStationDetail(stationId: string | undefined) {

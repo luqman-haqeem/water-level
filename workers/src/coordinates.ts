@@ -1,7 +1,6 @@
 import type { SnapshotReader } from "./snapshotFiles";
-import { SNAPSHOT_KEYS, fetchWithRetry } from "./shared";
+import { SNAPSHOT_KEYS, fetchWithRetry, type PublishedStation, type StationsSnapshot } from "./shared";
 import type { RetryOverrides } from "./jps";
-import type { SnapshotStation } from "./stationMapper";
 
 export type Coordinates = Record<string, { latitude: number; longitude: number }>;
 
@@ -67,18 +66,18 @@ export async function readPublishedCoordinates(reader: SnapshotReader): Promise<
  * per run: it supplies both the fallback coordinates and the stations reused for
  * districts JPS has not updated (districtPlan.ts).
  */
-export async function readPublishedStations(reader: SnapshotReader): Promise<SnapshotStation[] | null> {
+export async function readPublishedStations(reader: SnapshotReader): Promise<PublishedStation[] | null> {
     const object = await reader.get(SNAPSHOT_KEYS.stations);
     if (!object) return null;
     try {
-        const parsed = JSON.parse(await object.text()) as { items?: SnapshotStation[] };
+        const parsed = JSON.parse(await object.text()) as Partial<StationsSnapshot>;
         return Array.isArray(parsed.items) ? parsed.items : null;
     } catch {
         return null;
     }
 }
 
-export function coordinatesFromStations(stations: SnapshotStation[] | null): Coordinates {
+export function coordinatesFromStations(stations: PublishedStation[] | null): Coordinates {
     const out: Coordinates = {};
     for (const s of stations ?? []) {
         if (s.latitude && s.longitude) out[s.id] = { latitude: s.latitude, longitude: s.longitude };

@@ -1,10 +1,6 @@
-import { computeAlertLevel, parseJpsDateToIso, parseThreshold, type PublishedStation } from "./shared";
+import { computeAlertLevel, parseJpsDateToIso, parseThreshold, type PublishedStation, type PublishedStationCamera } from "./shared";
 import type { DistrictOutcome, JpsStation } from "./jps";
 import type { Coordinates } from "./coordinates";
-import type { StationCamera } from "./stationCameras";
-
-/** A station as published in `stations.json`; the canonical type lives in the Station rules module. */
-export type SnapshotStation = PublishedStation;
 
 /**
  * Station identity is JPS's own `id`, stringified — the same value Convex stored as
@@ -32,8 +28,8 @@ export function toSnapshotStation(
     station: JpsStation,
     districtName: string,
     coordinates: Coordinates = {},
-    cameras: Record<string, StationCamera> = {}
-): SnapshotStation {
+    cameras: Record<string, PublishedStationCamera> = {}
+): PublishedStation {
     const currentWaterLevel =
         station.waterLevel === null || station.waterLevel === NO_READING ? null : station.waterLevel;
 
@@ -102,13 +98,13 @@ export function toSnapshotStation(
 export function buildStations(
     districts: DistrictOutcome[],
     coordinates: Coordinates = {},
-    cameras: Record<string, StationCamera> = {}
-): SnapshotStation[] {
+    cameras: Record<string, PublishedStationCamera> = {}
+): PublishedStation[] {
     // Keyed by id, so one JPS station can only ever produce one entry. Convex matched
     // on jpsSelId with `.first()` and quietly began writing to a second document,
     // leaving 270 records for 177 stations; a Map makes that failure unrepresentable
     // rather than something a later cleanup has to find.
-    const byId = new Map<string, SnapshotStation>();
+    const byId = new Map<string, PublishedStation>();
     for (const d of districts) {
         for (const s of d.stations) {
             if (s.stationStatus !== 1) continue;

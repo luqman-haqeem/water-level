@@ -55,7 +55,7 @@ export default function MiniTrendChart({
     const [hoveredPoint, setHoveredPoint] = useState<TrendDataPoint | null>(null)
     const [mousePosition, setMousePosition] = useState({ x: 0, y: 0 })
 
-    // Fetch trend data via Convex reactive subscription
+    // Fetch trend data from the Snapshot
     const { data: trendData } = useStationTrend(stationId)
 
     // Calculate chart dimensions and data points

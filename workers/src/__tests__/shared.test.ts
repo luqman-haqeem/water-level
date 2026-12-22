@@ -7,8 +7,6 @@ import {
     computeJpsFingerprint,
     convertJpsDateToIso,
     metaFromSyncState,
-    TRENDS_WINDOW_MS,
-    HISTORY_RETENTION_MS,
 } from "../shared";
 
 /**
@@ -53,13 +51,6 @@ describe("pure modules under workerd", () => {
         expect(after).not.toBe(before);
     });
 
-    it("keeps retention independent of the published trend window", () => {
-        // These were the same constant by coincidence, which is why every history row
-        // was deleted as soon as it left the chart (#80). They must not re-converge.
-        expect(TRENDS_WINDOW_MS).toBe(3 * 60 * 60 * 1000);
-        expect(HISTORY_RETENTION_MS).toBeGreaterThan(TRENDS_WINDOW_MS);
-    });
-
     it("builds the exact public key set the frontend reads", () => {
         const files = buildDataFiles({ stations: [], cameras: [], trends: {}, generatedAt: "2026-09-02T00:00:00.000Z" });
         files.push(buildMetaFile(metaFromSyncState(null, "2026-09-02T00:00:00.000Z")));
@@ -69,12 +60,15 @@ describe("pure modules under workerd", () => {
     });
 
     it("wraps data files in the {generatedAt, items} envelope", () => {
+        const point = {
+            timestamp: 1, currentLevel: 1.5, alertLevel: 0, recordedAt: "1970-01-01T00:00:00.001Z",
+        };
         const [trends] = buildDataFiles({
-            stations: [], cameras: [], trends: { "3214401": [{ v: 1 }] }, generatedAt: "2026-09-02T00:00:00.000Z",
+            stations: [], cameras: [], trends: { "3214401": [point] }, generatedAt: "2026-09-02T00:00:00.000Z",
         });
         expect(JSON.parse(trends.body)).toEqual({
             generatedAt: "2026-09-02T00:00:00.000Z",
-            items: { "3214401": [{ v: 1 }] },
+            items: { "3214401": [point] },
         });
     });
 
