@@ -79,6 +79,29 @@ describe("useStationSubscription", () => {
             expect(mockIsSubscribedToStation).toHaveBeenCalledWith("ABC123");
         });
 
+        it("keeps the subscription across a remount, until it is toggled off", async () => {
+            const stored = new Set<string>();
+            mockIsSubscribedToStation.mockImplementation((id: string) => stored.has(id));
+            mockSubscribeToStation.mockImplementation(async (id: string) => {
+                stored.add(id);
+                return { permissionGranted: true };
+            });
+            mockUnsubscribeFromStation.mockImplementation(async (id: string) => {
+                stored.delete(id);
+            });
+
+            const first = renderSubscription();
+            await act(async () => first.result.current.toggle());
+            first.unmount();
+
+            const second = renderSubscription();
+            expect(second.result.current.isSubscribed).toBe(true);
+            await act(async () => second.result.current.toggle());
+            second.unmount();
+
+            expect(renderSubscription().result.current.isSubscribed).toBe(false);
+        });
+
         it("does not report subscribed when this device cannot receive push (#78)", () => {
             // Stored in localStorage, but e.g. an iOS Safari tab or revoked permission
             mockIsSubscribedToStation.mockReturnValue(true);
@@ -176,7 +199,7 @@ describe("useStationSubscription", () => {
             expect(result.current.dialogProps.iosInstallOpen).toBe(false);
         });
 
-        it("says alerts aren't available when the browser has no push support", async () => {
+        it("says push isn't available when the browser has no push support", async () => {
             mockPushSupport = "unsupported";
             const { result } = renderSubscription();
 
@@ -236,7 +259,7 @@ describe("useStationSubscription", () => {
         it.each([
             ["fails", () => mockSubscribeToStation.mockResolvedValue({ permissionGranted: false, reason: "unavailable" })],
             ["throws", () => mockSubscribeToStation.mockRejectedValue(new Error("OneSignal down"))],
-        ])("reverts and says alerts aren't turned on when the subscribe %s", async (_, arrange) => {
+        ])("reverts and says setup didn't work when the subscribe %s", async (_, arrange) => {
             arrange();
             const { result } = renderSubscription();
 

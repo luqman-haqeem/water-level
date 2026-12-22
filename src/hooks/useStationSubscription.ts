@@ -63,7 +63,7 @@ export function useStationSubscription({
     const [permissionOpen, setPermissionOpen] = useState(false);
     const { toast } = useToast();
 
-    const requestSubscription = async (): Promise<SubscribeResult> => {
+    const subscribeOptimistically = async (): Promise<SubscribeResult> => {
         setIsLoading(true);
         setIsSubscribed(true); // optimistic update
         try {
@@ -82,7 +82,7 @@ export function useStationSubscription({
     };
 
     const subscribe = async () => {
-        const result = await requestSubscription();
+        const result = await subscribeOptimistically();
         if (result.permissionGranted) {
             if (status === "Danger") {
                 toast({
