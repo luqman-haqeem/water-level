@@ -15,7 +15,7 @@ const station = (over: Partial<NotifiableStation> & { alert?: string; ageMs?: nu
 });
 
 function stubOneSignal(response = new Response("{}", { status: 200 })) {
-    const fn = vi.fn(async () => response.clone());
+    const fn = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => response.clone());
     vi.stubGlobal("fetch", fn);
     return fn;
 }
@@ -50,11 +50,22 @@ describe("stationsToNotify", () => {
 describe("buildNotificationPayload", () => {
     it("targets subscribers by station tag and deep-links to the station", () => {
         const p = buildNotificationPayload({
-            appId: "app", stationId: "160", stationName: "SAUJANA AMAN", siteUrl: "https://x.test",
+            appId: "app", stationId: "160", stationName: "SAUJANA AMAN", siteUrl: "https://x.test", sentAt: NOW,
         });
         expect(p.filters).toEqual([{ field: "tag", key: "station_160", value: "true", relation: "=" }]);
-        expect(p.url).toBe("https://x.test/stations/160");
+        expect(new URL(p.url).pathname).toBe("/stations/160");
         expect(p.contents.en).toContain("SAUJANA AMAN");
+    });
+
+    it("carries the attribution params the web app reads to fire alert_opened (#119)", () => {
+        // Names must match ALERT_URL_PARAMS in src/lib/analytics.ts.
+        const p = buildNotificationPayload({
+            appId: "app", stationId: "160", stationName: "SAUJANA AMAN", siteUrl: "https://x.test", sentAt: NOW,
+        });
+        const params = new URL(p.url).searchParams;
+        expect(params.get("src")).toBe("alert");
+        expect(params.get("level")).toBe("3");
+        expect(params.get("sent")).toBe(String(NOW));
     });
 });
 
@@ -68,6 +79,16 @@ describe("notifyDangerStations", () => {
         expect(result).toEqual({ sent: 1, skipped: 0 });
         expect(fetchFn).toHaveBeenCalledTimes(1);
         expect(await env.SYNC_STATE.get("notif:160")).toBe("1");
+    });
+
+    it("stamps the Notification URL with the send time from its clock", async () => {
+        const fetchFn = stubOneSignal();
+        await notifyDangerStations(withCreds, [station()], () => NOW);
+
+        const init = fetchFn.mock.calls[0][1];
+        const url = new URL(JSON.parse(init?.body as string).url);
+        expect(url.searchParams.get("sent")).toBe(String(NOW));
+        expect(url.searchParams.get("src")).toBe("alert");
     });
 
     it("stays silent for an hour after sending", async () => {
