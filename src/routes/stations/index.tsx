@@ -12,7 +12,8 @@ import AdvancedFilter from "@/components/AdvancedFilter";
 import StatusSummary from "@/components/StatusSummary";
 import { useLocation } from "@/hooks/useLocation";
 import { calculateDistance, getLocationPermissionState } from "@/utils/locationUtils";
-import { isStale } from "@/utils/timeUtils";
+import { useNow } from "@/hooks/useNow";
+import { evaluateStation, statusLevel } from "../../../convex/lib/stationRules";
 import { getSubscribedStationIds } from "@/services/notificationService";
 import { Id } from "../../../convex/_generated/dataModel";
 
@@ -80,6 +81,8 @@ export function StationsRoute() {
         return Math.min(Math.max(visibleCards, 4), 12);
     }, [isMobile]);
 
+    const now = useNow();
+
     // Pre-compute district and alert level maps for faster filtering
     const { districtMap, alertLevelMap, sortedStations } = useMemo(() => {
         const districtMap = new Map<string, StationData[]>();
@@ -92,13 +95,8 @@ export function StationsRoute() {
             }
             districtMap.get(district)!.push(station);
 
-            // Bucket stale or missing-data stations under '-1' so the "No data" filter works
-            const isNoData =
-                !station.current_levels?.alert_level ||
-                isStale(station.current_levels?.updated_at);
-            const alertLevel = isNoData
-                ? "-1"
-                : station.current_levels!.alert_level;
+            // Bucket on the shown Status: Stale or missing data lands under '-1' ("No data").
+            const alertLevel = String(statusLevel(evaluateStation(station, now).status));
             if (!alertLevelMap.has(alertLevel)) {
                 alertLevelMap.set(alertLevel, []);
             }
@@ -110,7 +108,7 @@ export function StationsRoute() {
         );
 
         return { districtMap, alertLevelMap, sortedStations };
-    }, [stationsData]);
+    }, [stationsData, now]);
 
     // Apply advanced filters
     const applyAdvancedFilters = useCallback(
@@ -315,19 +313,16 @@ export function StationsRoute() {
         );
     }, [stationsData, subscribedIds]);
 
-    // Needs Attention section: non-normal, non-stale, online stations
+    // Needs Attention section: shown at Alert or above, so neither Stale nor Offline
     const needsAttentionStations = useMemo(() => {
         const myStationIds = new Set(myStations.map((s) => s.id.toString()));
         return stationsData.filter((station) => {
-            if (!station.station_status) return false;
-            const alertLevel = station.current_levels?.alert_level;
-            if (!alertLevel || alertLevel === "0") return false;
-            if (isStale(station.current_levels?.updated_at)) return false;
+            if (statusLevel(evaluateStation(station, now).status) < statusLevel("Alert")) return false;
             // Exclude stations already in My Stations
             if (myStationIds.has(station.id.toString())) return false;
             return true;
         });
-    }, [stationsData, myStations]);
+    }, [stationsData, myStations, now]);
 
     // Apply search filter and exclude pinned stations from main grid
     const filteredStations = useMemo(() => {

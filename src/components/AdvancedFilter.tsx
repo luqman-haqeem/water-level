@@ -19,6 +19,8 @@ import {
 } from '@/components/icons/IconLibrary'
 import { Id } from "../../convex/_generated/dataModel"
 import { useFilter, FilterOptions } from '../lib/FilterContext'
+import { useNow } from '@/hooks/useNow'
+import { STATUS_LABEL, evaluateStation, parseStatus, statusLevel } from '../../convex/lib/stationRules'
 
 // Remove the duplicate FilterOptions interface since it's now imported from FilterContext
 interface Station {
@@ -58,18 +60,21 @@ export default function AdvancedFilter({
         return Array.from(districts).sort()
     }, [stations])
 
-    // Get alert level statistics (count only stations passing the offline filter)
+    const now = useNow()
+
+    // Status statistics (count only stations passing the offline filter), bucketed on
+    // the shown Status so a Stale or missing Reading counts as "No data", never Normal.
+    // '-1' is not an integer key, so it keeps insertion order and lists last.
     const alertLevelStats = useMemo(() => {
-        const stats = { '0': 0, '1': 0, '2': 0, '3': 0 }
+        const stats: Record<string, number> = { '0': 0, '1': 0, '2': 0, '3': 0, '-1': 0 }
         const filteredByOffline = filters.showOfflineStations
             ? stations
             : stations.filter(station => station.station_status)
         filteredByOffline.forEach(station => {
-            const level = station.current_levels?.alert_level || '0'
-            if (level in stats) stats[level as keyof typeof stats]++
+            stats[String(statusLevel(evaluateStation(station, now).status))]++
         })
         return stats
-    }, [stations, filters.showOfflineStations])
+    }, [stations, filters.showOfflineStations, now])
 
     // Helper function to apply filters to stations
     const applyFiltersToStations = useCallback((stationsToFilter: Station[], filtersToApply: FilterOptions) => {
@@ -85,7 +90,7 @@ export default function AdvancedFilter({
         // Alert level filter
         if (filtersToApply.alertLevels.length > 0) {
             filtered = filtered.filter(station =>
-                filtersToApply.alertLevels.includes(station.current_levels?.alert_level || '0')
+                filtersToApply.alertLevels.includes(String(statusLevel(evaluateStation(station, now).status)))
             )
         }
 
@@ -140,7 +145,7 @@ export default function AdvancedFilter({
         })
 
         return filtered
-    }, [])
+    }, [now])
 
     // Apply filters and return filtered stations
     const filteredStations = useMemo(() => {
@@ -207,15 +212,8 @@ export default function AdvancedFilter({
         return <span className={`w-2 h-2 rounded-full flex-shrink-0 ${color}`} aria-hidden="true" />
     }
 
-    const getAlertLevelName = (level: string) => {
-        switch (level) {
-            case '0': return 'Normal'
-            case '1': return 'Alert'
-            case '2': return 'Warning'
-            case '3': return 'Danger'
-            default: return 'Normal'
-        }
-    }
+    // Filter keys are the published scale, so parseStatus names them.
+    const getAlertLevelName = (level: string) => STATUS_LABEL[parseStatus(level)]
 
     return (
         <Dialog open={isOpen} onOpenChange={setIsOpen}>

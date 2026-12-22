@@ -6,15 +6,11 @@
  * migrate. The only state we keep is the per-station cooldown.
  */
 
-/** Matches the frontend's `isStale` in src/utils/timeUtils.ts. */
-const STALENESS_MS = 2_700_000;
+import { evaluateStation, type PublishedStation } from "./shared";
+
 const COOLDOWN_SECONDS = 3600;
 
-export interface NotifiableStation {
-    id: string;
-    station_name: string;
-    current_levels: { current_level: number; alert_level: string; updated_at: string } | null;
-}
+export type NotifiableStation = Pick<PublishedStation, "id" | "station_name" | "station_status" | "current_levels">;
 
 export function buildNotificationPayload(args: {
     appId: string;
@@ -42,20 +38,17 @@ export function buildNotificationPayload(args: {
 }
 
 /**
- * Stations at danger with a reading recent enough to act on.
+ * Stations the Station rules say can notify: shown Status Danger, so neither Stale nor
+ * Offline.
  *
- * The staleness guard matters more than it looks: JPS keeps serving a station's last
+ * The Stale guard matters more than it looks: JPS keeps serving a station's last
  * reading after its telemetry dies, so without it a gauge that flatlined above the
  * danger threshold would re-alert every hour, forever, and teach people to ignore the
- * alerts that matter.
+ * alerts that matter. The Offline guard keeps a Station JPS has stopped vouching for
+ * silent (ADR-0001).
  */
-export function stationsToNotify(stations: NotifiableStation[], now: number): NotifiableStation[] {
-    return stations.filter((s) => {
-        const reading = s.current_levels;
-        if (!reading || reading.alert_level !== "3") return false;
-        const age = now - Date.parse(reading.updated_at);
-        return Number.isFinite(age) && age <= STALENESS_MS;
-    });
+export function stationsToNotify<S extends NotifiableStation>(stations: S[], now: number): S[] {
+    return stations.filter((s) => evaluateStation(s, now).canNotify);
 }
 
 const cooldownKey = (stationId: string) => `notif:${stationId}`;

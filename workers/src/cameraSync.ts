@@ -5,7 +5,10 @@ import {
     JSON_CACHE_CONTROL,
     SNAPSHOT_KEYS,
     cameraImageKey,
+    evaluateStation,
     fetchWithRetry,
+    statusLevel,
+    type PublishedStation,
 } from "./shared";
 import { readSyncState } from "./syncState";
 import type { RetryOverrides } from "./jps";
@@ -74,21 +77,22 @@ export const SLICE_INTERVAL_MS = 15 * 60 * 1000;
 export const SLICE_COUNT = 2;
 
 /**
- * Reads which stations are currently at alert or above, from the published snapshot.
+ * Reads which stations are currently shown at Alert or above, from the published
+ * snapshot.
  *
  * Cheap enough to do every run — one R2 GET of a file the mirror already depends on —
- * and it keeps the mirror from needing its own view of the water level data.
+ * and it keeps the mirror from needing its own view of the water level data. Goes by
+ * the shown Status, so a Stale or Offline Station drops back into the normal rotation
+ * instead of jumping the queue on a Reading nobody can act on.
  */
-export async function readElevatedStations(bucket: R2Bucket): Promise<Set<string>> {
+export async function readElevatedStations(bucket: R2Bucket, now: number): Promise<Set<string>> {
     const object = await bucket.get(KEYS.stations);
     if (!object) return new Set();
     try {
-        const parsed = JSON.parse(await object.text()) as {
-            items?: Array<{ id: string; current_levels?: { alert_level: string } | null }>;
-        };
+        const parsed = JSON.parse(await object.text()) as { items?: PublishedStation[] };
         return new Set(
             (parsed.items ?? [])
-                .filter((s) => Number(s.current_levels?.alert_level ?? -1) >= 1)
+                .filter((s) => statusLevel(evaluateStation(s, now).status) >= statusLevel("Alert"))
                 .map((s) => s.id)
         );
     } catch {
@@ -150,7 +154,7 @@ export async function mirrorCameras(
     // matter most. Cameras at alert-or-above stations are therefore mirrored every run,
     // on top of the slice. There are few of them, so the subrequest count stays far
     // under the 50 cap.
-    const elevated = await readElevatedStations(env.SNAPSHOT);
+    const elevated = await readElevatedStations(env.SNAPSHOT, now());
     const priority = cameras.filter((c) => c.station_id && elevated.has(c.station_id));
 
     const slice = [...new Map([...selectSlice(cameras, now()), ...priority].map((c) => [c.id, c])).values()];

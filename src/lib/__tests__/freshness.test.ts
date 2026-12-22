@@ -1,6 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { getFreshnessState } from "@/lib/freshness";
-import { STALENESS_THRESHOLD_MS } from "@/utils/timeUtils";
+import { getFreshnessState, JPS_LAGGING_THRESHOLD_MS } from "@/lib/freshness";
 
 const NOW = Date.parse("2026-08-29T10:00:00.000Z");
 const iso = (msAgo: number) => new Date(NOW - msAgo).toISOString();
@@ -11,12 +10,12 @@ describe("getFreshnessState", () => {
     });
 
     it("is fresh when synced ok and JPS reported within the threshold", () => {
-        const meta = { status: "ok" as const, syncedAt: iso(60_000), attemptedAt: iso(60_000), jpsLastUpdate: iso(STALENESS_THRESHOLD_MS - 1) };
+        const meta = { status: "ok" as const, syncedAt: iso(60_000), attemptedAt: iso(60_000), jpsLastUpdate: iso(JPS_LAGGING_THRESHOLD_MS - 1) };
         expect(getFreshnessState(meta, null, NOW)).toEqual({ kind: "fresh" });
     });
 
     it("is jps-lagging at exactly the threshold", () => {
-        const meta = { status: "ok" as const, syncedAt: iso(60_000), attemptedAt: iso(60_000), jpsLastUpdate: iso(STALENESS_THRESHOLD_MS) };
+        const meta = { status: "ok" as const, syncedAt: iso(60_000), attemptedAt: iso(60_000), jpsLastUpdate: iso(JPS_LAGGING_THRESHOLD_MS) };
         expect(getFreshnessState(meta, null, NOW)).toEqual({ kind: "jps-lagging", jpsLastUpdate: meta.jpsLastUpdate, attemptedAt: meta.attemptedAt });
     });
 

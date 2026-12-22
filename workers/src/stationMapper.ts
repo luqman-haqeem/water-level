@@ -1,29 +1,10 @@
-import { computeAlertLevel, parseJpsDateToIso, parseThreshold } from "./shared";
+import { computeAlertLevel, parseJpsDateToIso, parseThreshold, type PublishedStation } from "./shared";
 import type { DistrictOutcome, JpsStation } from "./jps";
 import type { Coordinates } from "./coordinates";
 import type { StationCamera } from "./stationCameras";
 
-/**
- * A station as published in `stations.json`. Field names are snake_case because the
- * shape is the frontend's contract, inherited from the Convex query it used to
- * serialise verbatim.
- */
-export interface SnapshotStation {
-    id: string;
-    station_name: string;
-    station_status: boolean;
-    latitude: number;
-    longitude: number;
-    normal_water_level: number | null;
-    alert_water_level: number | null;
-    warning_water_level: number | null;
-    danger_water_level: number | null;
-    districts: { name: string } | null;
-    current_levels: { current_level: number; updated_at: string; alert_level: string } | null;
-    /** The camera watching this station, if one does. Drives the card badge, the
-     *  "has a camera" filter, and the camera view on the detail page. */
-    cameras: StationCamera | null;
-}
+/** A station as published in `stations.json`; the canonical type lives in the Station rules module. */
+export type SnapshotStation = PublishedStation;
 
 /**
  * Station identity is JPS's own `id`, stringified — the same value Convex stored as

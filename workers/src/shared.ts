@@ -50,6 +50,21 @@ export {
 } from "../../convex/lib/alertLevel";
 
 export {
+    READING_STALE_AFTER_MS,
+    STATUS_LABEL,
+    type Status,
+    type StationEvaluation,
+    type StationRulesInput,
+    type ThresholdDistance,
+    type PublishedStation,
+    type PublishedStationCamera,
+    evaluateStation,
+    isReadingStale,
+    parseStatus,
+    statusLevel,
+} from "../../convex/lib/stationRules";
+
+export {
     TRENDS_WINDOW_MS,
     HISTORY_RETENTION_MS,
     CLEANUP_BATCH_SIZE,

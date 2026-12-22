@@ -1,5 +1,3 @@
-import { isStale } from "@/utils/timeUtils";
-
 /** URL of a mirrored CCTV frame on the snapshot host (key: cam/{jpsCameraId}.jpg). */
 export function cameraImageUrl(baseUrl: string, jpsCameraId: string, capturedAt?: string | null): string {
     const base = baseUrl.replace(/\/+$/, "");
@@ -42,6 +40,20 @@ export function liveFrameUrl(camera: CameraFrameSource): string | null {
 }
 
 /**
+ * A mirrored frame older than this is too old to show: three missed 15-minute mirror
+ * runs. It measures a frame's age, not a Reading's, so it is not the Station rules'
+ * Stale rule (#114) even though the number matches.
+ */
+export const FRAME_STALE_AFTER_MS = 45 * 60 * 1000;
+
+/** A missing or unparseable capture time is unknown age and counts as stale. */
+function isFrameStale(capturedAt: string | null | undefined, now: number): boolean {
+    if (!capturedAt) return true;
+    const at = Date.parse(capturedAt);
+    return !Number.isFinite(at) || now - at > FRAME_STALE_AFTER_MS;
+}
+
+/**
  * Where to fetch this camera's frame from.
  *
  * A CCTV image is the one thing users read as "what it looks like right now", so a
@@ -56,7 +68,7 @@ export function liveFrameUrl(camera: CameraFrameSource): string | null {
  * this path is only reached while the mirror is down, never in normal operation.
  */
 export function cameraFrameUrl(baseUrl: string, camera: CameraFrameSource): string {
-    if (!isStale(camera.captured_at ?? undefined)) {
+    if (!isFrameStale(camera.captured_at, Date.now())) {
         return cameraImageUrl(baseUrl, camera.jps_camera_id, camera.captured_at);
     }
     return liveFrameUrl(camera) ?? NO_FRAME_IMAGE;

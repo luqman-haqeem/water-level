@@ -7,6 +7,7 @@ const NOW = Date.parse("2026-09-06T12:00:00.000Z");
 const station = (over: Partial<NotifiableStation> & { alert?: string; ageMs?: number } = {}): NotifiableStation => ({
     id: over.id ?? "160",
     station_name: over.station_name ?? "SAUJANA AMAN",
+    station_status: over.station_status ?? true,
     current_levels: over.current_levels !== undefined ? over.current_levels : {
         current_level: 8.1,
         alert_level: over.alert ?? "3",
@@ -40,6 +41,18 @@ describe("stationsToNotify", () => {
         // train people to ignore the alerts that matter.
         expect(stationsToNotify([station({ ageMs: 46 * 60_000 })], NOW)).toHaveLength(0);
         expect(stationsToNotify([station({ ageMs: 44 * 60_000 })], NOW)).toHaveLength(1);
+    });
+
+    it("never notifies for an Offline Station, even at Danger with a recent Reading", () => {
+        // Holds today only because buildStations drops Offline Stations; once #110
+        // publishes them, this is the rule that keeps them silent (ADR-0001).
+        expect(stationsToNotify([station({ station_status: false, ageMs: 60_000 })], NOW)).toHaveLength(0);
+    });
+
+    it("ignores a Danger Reading with an unparseable time (#100)", () => {
+        const s = station();
+        s.current_levels!.updated_at = "";
+        expect(stationsToNotify([s], NOW)).toHaveLength(0);
     });
 
     it("ignores stations with no reading at all", () => {

@@ -1,5 +1,6 @@
 import { CAMERA_STATION_LINKS } from "./cameraLinks";
 import type { CameraEntry } from "./snapshotFiles";
+import type { PublishedStationCamera } from "./shared";
 
 /**
  * The camera attached to a station in `stations.json`.
@@ -8,12 +9,7 @@ import type { CameraEntry } from "./snapshotFiles";
  * shows a badge when it is present, `/stations/$id` offers a "has a camera" filter over
  * it, and the detail page renders the frame only when `is_enabled` is true.
  */
-export interface StationCamera {
-    jps_camera_id: string;
-    img_url: string;
-    is_enabled: boolean;
-    captured_at: string | null;
-}
+export type StationCamera = PublishedStationCamera;
 
 /**
  * Indexes cameras by the station they watch.

@@ -78,15 +78,31 @@ describe("prioritising cameras on a rising river", () => {
         expect(camerasForStations(["no-such-station"]).size).toBe(0);
     });
 
+    const NOW = Date.parse("2026-09-06T12:00:00.000Z");
+    const reading = (alert_level: string, ageMs = 60_000) => ({
+        current_level: 5,
+        alert_level,
+        updated_at: new Date(NOW - ageMs).toISOString(),
+    });
+
     it("reads elevated stations from the published snapshot", async () => {
         await env.SNAPSHOT.put(SNAPSHOT_KEYS.stations, JSON.stringify({ items: [
-            { id: "1", current_levels: { alert_level: "0" } },
-            { id: "2", current_levels: { alert_level: "1" } },
-            { id: "3", current_levels: { alert_level: "3" } },
-            { id: "4", current_levels: null },
+            { id: "1", station_status: true, current_levels: reading("0") },
+            { id: "2", station_status: true, current_levels: reading("1") },
+            { id: "3", station_status: true, current_levels: reading("3") },
+            { id: "4", station_status: true, current_levels: null },
         ]}));
 
-        expect([...(await readElevatedStations(env.SNAPSHOT))].sort()).toEqual(["2", "3"]);
+        expect([...(await readElevatedStations(env.SNAPSHOT, NOW))].sort()).toEqual(["2", "3"]);
+    });
+
+    it("puts Stale and Offline stations back in the normal rotation", async () => {
+        await env.SNAPSHOT.put(SNAPSHOT_KEYS.stations, JSON.stringify({ items: [
+            { id: "1", station_status: true, current_levels: reading("3", 46 * 60_000) },
+            { id: "2", station_status: false, current_levels: reading("3") },
+        ]}));
+
+        expect((await readElevatedStations(env.SNAPSHOT, NOW)).size).toBe(0);
     });
 
     it("mirrors an elevated camera even when the rotation would skip it", async () => {
@@ -97,7 +113,7 @@ describe("prioritising cameras on a rising river", () => {
         ];
         await env.SNAPSHOT.put(SNAPSHOT_KEYS.cameras, JSON.stringify({ generatedAt: "x", items: cameras }));
         await env.SNAPSHOT.put(SNAPSHOT_KEYS.stations, JSON.stringify({ items: [
-            { id: "S1", current_levels: { alert_level: "3" } },
+            { id: "S1", station_status: true, current_levels: { current_level: 5, alert_level: "3", updated_at: new Date(0).toISOString() } },
         ]}));
         await env.SYNC_STATE.put(SYNC_STATE_KEY, JSON.stringify({ lastAttemptAt: "x", lastStatus: "ok" }));
         vi.stubGlobal("fetch", vi.fn(async () =>
