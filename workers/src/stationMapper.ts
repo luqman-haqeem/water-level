@@ -96,9 +96,10 @@ export function toSnapshotStation(
  * Publishes every Station JPS lists, Offline ones included and marked
  * `station_status: false` (ADR-0001, #110). Dropping them made a subscriber's Station
  * vanish within one run. The app hides Offline Stations by default, as the #85
- * filter here used to, except from their subscribers. Sorted by id so the output is deterministic —
- * without it, district completion order would reshuffle the file every run and defeat
- * byte-comparison in tests.
+ * filter here used to, except from their subscribers.
+ *
+ * Sorted by id so the output is deterministic — without it, district completion
+ * order would reshuffle the file every run and defeat byte-comparison in tests.
  */
 export function buildStations(
     districts: DistrictOutcome[],
