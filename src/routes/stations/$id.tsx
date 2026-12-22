@@ -11,11 +11,13 @@ import LoadingSpinner from "@/components/LoadingSpinner";
 import { Badge } from "@/components/ui/badge";
 import formatTimestamp from "@/utils/timeUtils";
 import { useNow } from "@/hooks/useNow";
-import { evaluateStation, statusLevel, type Status, type ThresholdDistance } from "../../../convex/lib/stationRules";
+import { evaluateStation, type Status, type ThresholdDistance } from "../../../convex/lib/stationRules";
 import FullscreenModal from "@/components/FullscreenModal";
 import { useStationDetail } from "@/hooks/useStationDetail";
 import { useStations } from "@/hooks/useStations";
 import { useFilter } from "@/lib/FilterContext";
+import { useLocation } from "@/hooks/useLocation";
+import { queryStations } from "@/lib/stationListQuery";
 import MiniTrendChart from "@/components/MiniTrendChart";
 import { useEffect } from "react";
 import { useStationSubscription } from "@/hooks/useStationSubscription";
@@ -91,39 +93,13 @@ export function StationDetailRoute() {
     const { data: stations } = useStations();
     const { advancedFilters } = useFilter();
     const now = useNow();
-    const stationsData = useMemo(() => {
-        if (!stations) return [];
-        let list = [...stations];
-        // Apply the same offline filter the list page uses
-        if (!advancedFilters.showOfflineStations) {
-            list = list.filter((s) => s.station_status);
-        }
-        // Apply district filter
-        if (advancedFilters.districts.length > 0) {
-            list = list.filter((s) => advancedFilters.districts.includes(s.districts.name));
-        }
-        // Apply alert level filter
-        if (advancedFilters.alertLevels.length > 0) {
-            // Same bucket as the list page: the shown Status, so Stale or missing is "No data".
-            list = list.filter((s) =>
-                advancedFilters.alertLevels.includes(String(statusLevel(evaluateStation(s, now).status)))
-            );
-        }
-        // Apply camera filter
-        if (advancedFilters.showCameraOnly) {
-            list = list.filter((s) => s.cameras !== null);
-        }
-        // Apply water level range filter
-        if (advancedFilters.waterLevelRange.min !== null || advancedFilters.waterLevelRange.max !== null) {
-            const { min, max } = advancedFilters.waterLevelRange;
-            list = list.filter((s) => {
-                const level = s.current_levels?.current_level;
-                if (level === undefined) return false;
-                return (min === null || level >= min) && (max === null || level <= max);
-            });
-        }
-        return list;
-    }, [stations, advancedFilters, now]);
+    // The position the list page obtained, if any. Never requested here.
+    const { coordinates: position } = useLocation();
+    // The list page's order, so prev/next walks the list the visitor came from.
+    const stationsData = useMemo(
+        () => queryStations(stations ?? [], advancedFilters, { now, position }).ordered,
+        [stations, advancedFilters, now, position]
+    );
 
     const [isFullscreenOpen, setIsFullscreenOpen] = useState(false);
     const [fullscreenImageSrc, setFullscreenImageSrc] = useState("");

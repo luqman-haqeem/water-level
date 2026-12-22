@@ -1,18 +1,9 @@
 import { createContext, useContext, ReactNode, useState, useEffect } from 'react';
+import { STATUS_ORDER, type StationListCriteria } from '@/lib/stationListQuery';
+import { statusLevel, type Status } from '../../convex/lib/stationRules';
 
-// Advanced filter options interface
-export interface FilterOptions {
-    districts: string[]
-    alertLevels: string[]
-    sortBy: 'name' | 'waterLevel' | 'lastUpdated' | 'district' | 'nearest'
-    sortOrder: 'asc' | 'desc'
-    showCameraOnly: boolean
-    showOfflineStations: boolean
-    waterLevelRange: {
-        min: number | null
-        max: number | null
-    }
-}
+/** The filters a person has chosen: exactly what the Station list query takes. */
+export type FilterOptions = StationListCriteria
 
 // Default filter state
 const DEFAULT_FILTERS: FilterOptions = {
@@ -22,7 +13,7 @@ const DEFAULT_FILTERS: FilterOptions = {
     sortOrder: 'asc',
     showCameraOnly: false,
     showOfflineStations: false,
-    waterLevelRange: { min: 0, max: null }
+    waterLevelRange: { min: null, max: null }
 }
 
 interface FilterContextType {
@@ -31,9 +22,29 @@ interface FilterContextType {
     updateAdvancedFilters: (filters: Partial<FilterOptions>) => void;
     clearAdvancedFilters: () => void;
     hasActiveAdvancedFilters: boolean;
+    /** How many filters differ from the defaults. */
+    activeAdvancedFilterCount: number;
 }
 
 const FilterContext = createContext<FilterContextType | undefined>(undefined);
+
+/**
+ * Reads filters saved by any earlier version. Before #116 Statuses were saved as "-1".."3",
+ * and the range minimum defaulted to 0, which hid Stations with no Reading. That default
+ * was saved for every visitor, so a saved 0 is read as no minimum.
+ */
+const restoreFilters = (saved: Partial<Record<keyof FilterOptions, unknown>> | null): FilterOptions => {
+    const range = saved?.waterLevelRange as Partial<FilterOptions['waterLevelRange']> | null | undefined;
+    const levels: unknown[] = Array.isArray(saved?.alertLevels) ? saved.alertLevels : [];
+    return {
+        ...DEFAULT_FILTERS,
+        ...(saved as Partial<FilterOptions> | null),
+        alertLevels: levels
+            .map((entry) => STATUS_ORDER.find((status) => entry === status || entry === String(statusLevel(status))))
+            .filter((status): status is Status => status !== undefined),
+        waterLevelRange: { min: range?.min || null, max: range?.max ?? null },
+    };
+};
 
 // Helper function to load filters from localStorage
 const loadFiltersFromStorage = (): FilterOptions => {
@@ -42,8 +53,7 @@ const loadFiltersFromStorage = (): FilterOptions => {
     try {
         const stored = localStorage.getItem('water-level-advanced-filters');
         if (stored) {
-            const parsed = JSON.parse(stored);
-            return { ...DEFAULT_FILTERS, ...parsed };
+            return restoreFilters(JSON.parse(stored));
         }
     } catch (error) {
         console.warn('Failed to load filters from localStorage:', error);
@@ -63,14 +73,21 @@ const saveFiltersToStorage = (filters: FilterOptions) => {
     }
 };
 
-export function FilterProvider({ children }: { children: ReactNode }) {
-    const [advancedFilters, setAdvancedFiltersState] = useState<FilterOptions>(DEFAULT_FILTERS);
+const countActiveFilters = (filters: FilterOptions): number =>
+    [
+        filters.districts.length > 0,
+        filters.alertLevels.length > 0,
+        filters.showCameraOnly,
+        filters.showOfflineStations,
+        filters.waterLevelRange.min !== null || filters.waterLevelRange.max !== null,
+        filters.sortBy !== DEFAULT_FILTERS.sortBy,
+        filters.sortOrder !== DEFAULT_FILTERS.sortOrder,
+    ].filter(Boolean).length;
 
-    // Load filters from localStorage on mount
-    useEffect(() => {
-        const storedFilters = loadFiltersFromStorage();
-        setAdvancedFiltersState(storedFilters);
-    }, []);
+export function FilterProvider({ children }: { children: ReactNode }) {
+    // Loaded before the first render: loading in an effect would let the save below
+    // overwrite the saved filters with the defaults first.
+    const [advancedFilters, setAdvancedFiltersState] = useState<FilterOptions>(loadFiltersFromStorage);
 
     // Save filters to localStorage whenever they change
     useEffect(() => {
@@ -91,20 +108,7 @@ export function FilterProvider({ children }: { children: ReactNode }) {
         setAdvancedFiltersState(DEFAULT_FILTERS);
     };
 
-    // Check if any advanced filters are active
-    const hasActiveAdvancedFilters = (() => {
-        const filters = advancedFilters;
-        return (
-            filters.districts.length > 0 ||
-            filters.alertLevels.length > 0 ||
-            filters.showCameraOnly ||
-            filters.showOfflineStations !== false ||
-            (filters.waterLevelRange.min !== null && filters.waterLevelRange.min !== 0) ||
-            filters.waterLevelRange.max !== null ||
-            filters.sortBy !== 'nearest' ||
-            filters.sortOrder !== 'asc'
-        );
-    })();
+    const activeAdvancedFilterCount = countActiveFilters(advancedFilters);
 
     return (
         <FilterContext.Provider value={{
@@ -112,7 +116,8 @@ export function FilterProvider({ children }: { children: ReactNode }) {
             setAdvancedFilters,
             updateAdvancedFilters,
             clearAdvancedFilters,
-            hasActiveAdvancedFilters
+            hasActiveAdvancedFilters: activeAdvancedFilterCount > 0,
+            activeAdvancedFilterCount
         }}>
             {children}
         </FilterContext.Provider>
