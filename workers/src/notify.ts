@@ -21,15 +21,23 @@ export function buildNotificationPayload(args: {
     stationId: string;
     stationName: string;
     siteUrl: string;
+    /** Send time in epoch ms, carried in the URL so the app can report time-to-open. */
+    sentAt: number;
 }) {
     return {
         app_id: args.appId,
+        // One tag, no OR over merged duplicate ids as the Convex sender had: those were
+        // Convex document ids, Stations are now keyed on the JPS id (one entry per JPS
+        // station, so no duplicates), and the old tags were cleared at cutover (#119).
         filters: [
             { field: "tag" as const, key: `station_${args.stationId}`, value: "true", relation: "=" as const },
         ],
         headings: { en: "Danger Level Alert" },
         contents: { en: `${args.stationName} has reached Danger level. Check the app for details.` },
-        url: `${args.siteUrl}/stations/${args.stationId}`,
+        // Attribution params read by trackAlertOpenFromUrl to fire `alert_opened`; keep
+        // the names in sync with ALERT_URL_PARAMS in src/lib/analytics.ts. Only Danger
+        // (3) ever sends a Notification.
+        url: `${args.siteUrl}/stations/${args.stationId}?src=alert&level=3&sent=${args.sentAt}`,
     };
 }
 
@@ -100,6 +108,7 @@ export async function notifyDangerStations(
                         stationId: station.id,
                         stationName: station.station_name,
                         siteUrl: env.SITE_URL ?? "",
+                        sentAt: now(),
                     })
                 ),
             });
