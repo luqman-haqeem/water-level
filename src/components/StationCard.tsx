@@ -22,6 +22,7 @@ import {
 } from '@/components/icons/IconLibrary'
 import { BellOff } from 'lucide-react'
 import MicroTrendChart from './MicroTrendChart'
+import RateOfRise from './RateOfRise'
 import { useStationSubscription } from '@/hooks/useStationSubscription'
 import SubscriptionDialogs from '@/components/SubscriptionDialogs'
 
@@ -153,6 +154,8 @@ export default function StationCard({
                             </div>
                         </div>
                     </div>
+
+                    <RateOfRise station={station} now={now} className="justify-center" />
 
                     {/* Bottom Row: Last Updated */}
                     <div className={cn("flex items-center justify-center gap-1 pt-1", stale ? "text-destructive" : "text-metadata")}>

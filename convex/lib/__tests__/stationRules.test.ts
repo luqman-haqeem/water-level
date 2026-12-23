@@ -117,9 +117,9 @@ describe("evaluateStation thresholdDistance", () => {
         expect(distance({ current_levels: null })).toEqual({ kind: "none" });
     });
 
-    it("is atOrAboveDanger from the Danger Threshold up", () => {
-        expect(distance({ level: 5 })).toEqual({ kind: "atOrAboveDanger" });
-        expect(distance({ level: 6 })).toEqual({ kind: "atOrAboveDanger" });
+    it("measures how far above Danger it is, from the Danger Threshold up", () => {
+        expect(distance({ level: 5 })).toEqual({ kind: "atOrAboveDanger", metres: 0 });
+        expect(distance({ level: 6.5 })).toEqual({ kind: "atOrAboveDanger", metres: 1.5 });
     });
 
     it("measures to Danger once the Warning Threshold is reached", () => {

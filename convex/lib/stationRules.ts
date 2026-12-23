@@ -111,12 +111,12 @@ export interface StationEvaluation {
  * How far the last Reading is from the next Threshold up. Callers word it themselves.
  *
  * - `none`: no Reading, or the Station publishes no Thresholds at all.
- * - `atOrAboveDanger`: at or above the Danger Threshold.
+ * - `atOrAboveDanger`: `metres` above the Danger Threshold, 0 when exactly at it.
  * - `below`: `metres` under `threshold`, the next Threshold up that is published.
  */
 export type ThresholdDistance =
     | { kind: "none" }
-    | { kind: "atOrAboveDanger" }
+    | { kind: "atOrAboveDanger"; metres: number }
     | { kind: "below"; threshold: "Alert" | "Warning" | "Danger"; metres: number };
 
 // A Map, not an object literal: a lookup like `obj["constructor"]` would find the
@@ -163,7 +163,7 @@ function thresholdDistance(station: StationRulesInput): ThresholdDistance {
 
     if (danger === null && warning === null && alert === null) return { kind: "none" };
 
-    if (danger !== null && level >= danger) return { kind: "atOrAboveDanger" };
+    if (danger !== null && level >= danger) return { kind: "atOrAboveDanger", metres: level - danger };
     if (danger !== null && warning !== null && level >= warning) {
         return { kind: "below", threshold: "Danger", metres: danger - level };
     }

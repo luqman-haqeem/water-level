@@ -22,6 +22,7 @@ import { useFilter } from "@/lib/FilterContext";
 import { useLocation } from "@/hooks/useLocation";
 import { queryStations } from "@/lib/stationListQuery";
 import MiniTrendChart from "@/components/MiniTrendChart";
+import RateOfRise from "@/components/RateOfRise";
 import { useEffect } from "react";
 import { useStationSubscription } from "@/hooks/useStationSubscription";
 import { getSubscribedStationIds } from "@/services/notificationService";
@@ -29,7 +30,7 @@ import { cn } from "@/lib/utils";
 import SubscriptionDialogs from "@/components/SubscriptionDialogs";
 import { cameraFrameUrl, NO_FRAME_IMAGE } from "@/lib/cameraImageUrl";
 import { snapshotBaseUrl } from "@/lib/snapshotEnv";
-import { formatThreshold } from "@/lib/thresholds";
+import { formatMetres, formatThreshold } from "@/lib/thresholds";
 import { track, trackAlertOpenFromUrl } from "@/lib/analytics";
 
 type DeltaSeverity = "unknown" | "normal" | "alert" | "warning" | "danger";
@@ -53,7 +54,11 @@ function describeThresholdDistance(
         case "none":
             return { text: "No threshold levels published for this station", severity: "unknown" };
         case "atOrAboveDanger":
-            return { text: "At or above Danger level", severity: "danger" };
+            return {
+                // Under half a centimetre would read "0 m above Danger".
+                text: distance.metres < 0.005 ? "At Danger level" : `${formatMetres(distance.metres)} above Danger`,
+                severity: "danger",
+            };
         case "below": {
             const reached =
                 distance.threshold === "Danger"
@@ -323,6 +328,7 @@ export function StationDetailRoute() {
                                 {thresholdDelta.text}
                             </p>
                         )}
+                        <RateOfRise station={currentStation} now={now} />
                         <div className="flex items-center justify-between text-xs text-muted-foreground">
                             <span>
                                 Last updated:{" "}

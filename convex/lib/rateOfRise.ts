@@ -1,0 +1,86 @@
+/**
+ * Rate of Rise: how fast the water at a Station is climbing (#138). Shown in the app
+ * and meant for the Notification rules too (ADR-0004), so there is one calculation.
+ *
+ * Pure, like `stationRules.ts`: callers pass `now` in; this module never reads the clock.
+ */
+import type { TrendPoint } from "./snapshotContract";
+import { evaluateStation, type StationRulesInput } from "./stationRules";
+
+const MIN = 60_000;
+/** The Reading compared against is the one closest to this long before the latest. */
+const TARGET_GAP_MS = 60 * MIN;
+const MIN_GAP_MS = 40 * MIN;
+const MAX_GAP_MS = 90 * MIN;
+const MIN_READINGS = 3;
+const MIN_RISE_METRES = 0.1;
+/** A step this big between two Readings may be a sensor glitch: Station 832 once moved 2.25 m in 20 minutes. */
+const JUMP_METRES = 1;
+
+/** The real change over the real time between two Readings, never scaled to a neat hour. */
+export interface RateOfRise {
+    metres: number;
+    minutes: number;
+}
+
+type TrendReading = Pick<TrendPoint, "timestamp" | "currentLevel">;
+
+/**
+ * How much the Station's current Reading rose since the one about an hour before it, or
+ * null when there is no rise worth showing or we cannot tell.
+ */
+export function rateOfRise(
+    station: Pick<StationRulesInput, "station_status" | "current_levels">,
+    trend: readonly TrendReading[],
+    now: number
+): RateOfRise | null {
+    const { isStale, isOffline } = evaluateStation(station, now);
+    if (!station.current_levels || isStale || isOffline) return null;
+
+    // The Trend is a separate file, so it can be a publish behind or ahead of the Station.
+    // End at the Station's own Reading, the height shown beside this.
+    const latest: TrendReading = {
+        timestamp: Date.parse(station.current_levels.updated_at),
+        currentLevel: station.current_levels.current_level,
+    };
+    const readings = trend.filter((r) => r.timestamp < latest.timestamp).sort((a, b) => a.timestamp - b.timestamp);
+    readings.push(latest);
+    if (readings.length < MIN_READINGS) return null;
+
+    const trusted = withoutUnconfirmedJumps(readings);
+    if (trusted.at(-1) !== latest) return null;
+
+    const gap = (r: TrendReading) => latest.timestamp - r.timestamp;
+    const offTarget = (r: TrendReading) => Math.abs(gap(r) - TARGET_GAP_MS);
+    const [base] = trusted
+        .filter((r) => gap(r) >= MIN_GAP_MS && gap(r) <= MAX_GAP_MS)
+        .sort((a, b) => offTarget(a) - offTarget(b));
+    if (!base) return null;
+
+    const metres = change(base, latest);
+    return metres >= MIN_RISE_METRES ? { metres, minutes: gap(base) / MIN } : null;
+}
+
+/**
+ * Drops each Reading that jumped from the last trusted one, unless the next Reading
+ * confirms it by being closer to the new height than to the old one, or beyond it.
+ */
+function withoutUnconfirmedJumps(readings: readonly TrendReading[]): TrendReading[] {
+    const trusted: TrendReading[] = [];
+    readings.forEach((reading, i) => {
+        const previous = trusted.at(-1);
+        const step = previous ? change(previous, reading) : 0;
+        if (previous && Math.abs(step) >= JUMP_METRES) {
+            const next = readings[i + 1];
+            const confirmed = next !== undefined && change(previous, next) / step > 0.5;
+            if (!confirmed) return;
+        }
+        trusted.push(reading);
+    });
+    return trusted;
+}
+
+/** Metres from one Reading to a later one, to the millimetre: 3.3 - 3.2 is 0.0999... in floating point. */
+function change(from: TrendReading, to: TrendReading): number {
+    return Math.round((to.currentLevel - from.currentLevel) * 1000) / 1000;
+}

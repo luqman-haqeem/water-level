@@ -14,6 +14,8 @@ import { StationsRoute } from "../index";
 import { StationDetailRoute } from "../$id";
 
 const getCurrentPosition = vi.fn();
+/** The published Trends; empty unless a test sets it. */
+let trends: Record<string, { timestamp: number; currentLevel: number }[]> = {};
 
 function station(id: string, station_name: string, latitude: number, alert_level = "0", overrides = {}) {
     return {
@@ -61,6 +63,7 @@ const detailOf = (name: string) => screen.findByRole("heading", { level: 1, name
 beforeEach(() => {
     resetSnapshotStoresForTests();
     localStorage.clear();
+    trends = {};
     window.scrollTo = vi.fn() as never;
     getCurrentPosition.mockReset().mockImplementation((resolve) => resolve({ coords: { latitude: 3.0, longitude: 101.5 } }));
     Object.defineProperty(navigator, "geolocation", { value: { getCurrentPosition }, configurable: true });
@@ -69,7 +72,7 @@ beforeEach(() => {
     vi.stubGlobal("fetch", vi.fn(async (url: string) =>
         new Response(JSON.stringify({
             generatedAt: new Date().toISOString(),
-            items: url.includes("stations") ? STATIONS : url.includes("trends") ? {} : [],
+            items: url.includes("stations") ? STATIONS : url.includes("trends") ? trends : [],
         }))
     ));
 });
@@ -139,5 +142,43 @@ describe("Status counts on the list page", () => {
         await user.click(await screen.findByRole("button", { name: "2 normal" }));
         await user.click(screen.getByRole("button", { name: /^Filter/ }));
         expect(within(await screen.findByRole("dialog")).getByText("2 results")).toBeInTheDocument();
+    });
+});
+
+describe("Rate of Rise", () => {
+    beforeEach(() => {
+        // Cheras is at 1 m now: 0.6 m up over the Reading 45 minutes ago.
+        const now = Date.now();
+        const at = (minutesAgo: number, currentLevel: number) => ({ timestamp: now - minutesAgo * 60_000, currentLevel });
+        trends = { "s-cheras": [at(100, 0.4), at(45, 0.4), at(20, 0.7)] };
+    });
+
+    it("is shown on the Station's card, and only on the one that is rising", async () => {
+        open("/stations");
+        expect(await screen.findAllByText("Rose 0.6 m in 45 min")).toHaveLength(1);
+    });
+
+    it("is shown on the detail page", async () => {
+        open("/stations/s-cheras");
+        await detailOf("Cheras");
+        expect(await screen.findByText("Rose 0.6 m in 45 min")).toBeInTheDocument();
+    });
+});
+
+describe("height above Danger on the detail page", () => {
+    it.each([
+        { level: 4.6, text: "0.6 m above Danger" },
+        { level: 4, text: "At Danger level" },
+    ])("reads $text at $level m, with Danger at 4 m", async ({ level, text }) => {
+        const bangi = STATIONS[0].current_levels!;
+        const original = bangi.current_level;
+        bangi.current_level = level;
+        try {
+            open("/stations/s-bangi");
+            await detailOf("Bangi");
+            expect(screen.getByText(text)).toBeInTheDocument();
+        } finally {
+            bangi.current_level = original;
+        }
     });
 });
