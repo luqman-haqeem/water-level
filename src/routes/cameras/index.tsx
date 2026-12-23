@@ -16,7 +16,7 @@ export function CamerasRoute() {
     const [searchTerm, setSearchTerm] = useState("");
     const [debouncedSearchTerm, setDebouncedSearchTerm] = useState("");
 
-    // Fetch data with Convex reactive subscriptions (auto-updates in real-time)
+    // From the Snapshot, polled
     const { data: cameras, isLoading: isLoadingCameras } = useCameras();
     const camerasData = useMemo(() => cameras || [], [cameras]);
 
@@ -144,7 +144,7 @@ export function CamerasRoute() {
                         ) : filteredCameras.length > 0 ? (
                             filteredCameras.map((camera) => (
                                 <CameraCard
-                                    key={camera.id.toString()}
+                                    key={camera.id}
                                     camera={camera}
                                     onImageClick={(imageUrl) => {
                                         track("camera_opened", {

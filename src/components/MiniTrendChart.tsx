@@ -6,16 +6,10 @@ import type { Status } from '../../convex/lib/stationRules'
 import dayjs from 'dayjs'
 import utc from 'dayjs/plugin/utc'
 import timezone from 'dayjs/plugin/timezone'
+import type { TrendPoint } from '../../convex/lib/snapshotContract'
 
 dayjs.extend(utc)
 dayjs.extend(timezone)
-
-interface TrendDataPoint {
-    timestamp: number
-    currentLevel: number
-    alertLevel: number
-    recordedAt: string
-}
 
 interface MiniTrendChartProps {
     stationId: string
@@ -52,10 +46,10 @@ export default function MiniTrendChart({
     height = 80,
     className
 }: MiniTrendChartProps) {
-    const [hoveredPoint, setHoveredPoint] = useState<TrendDataPoint | null>(null)
+    const [hoveredPoint, setHoveredPoint] = useState<TrendPoint | null>(null)
     const [mousePosition, setMousePosition] = useState({ x: 0, y: 0 })
 
-    // Fetch trend data via Convex reactive subscription
+    // Fetch trend data from the Snapshot
     const { data: trendData } = useStationTrend(stationId)
 
     // Calculate chart dimensions and data points
@@ -64,7 +58,7 @@ export default function MiniTrendChart({
             return null
         }
 
-        const points: TrendDataPoint[] = trendData.map((point) => ({
+        const points: TrendPoint[] = trendData.map((point) => ({
             timestamp: point.timestamp,
             currentLevel: point.currentLevel,
             alertLevel: point.alertLevel,
@@ -178,7 +172,7 @@ export default function MiniTrendChart({
         )
     }
 
-    const handlePointInteraction = useCallback((point: TrendDataPoint, event: React.MouseEvent) => {
+    const handlePointInteraction = useCallback((point: TrendPoint, event: React.MouseEvent) => {
         setHoveredPoint(point)
         setMousePosition({ x: event.clientX, y: event.clientY })
         haptics.tap()

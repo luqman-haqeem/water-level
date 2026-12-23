@@ -7,13 +7,44 @@ import {
     metaFromSyncState,
     SNAPSHOT_KEYS,
 } from "../snapshotBuilder";
+import type { PublishedCamera, PublishedStation, TrendPoint } from "../../lib/snapshotContract";
+
+const station: PublishedStation = {
+    id: "101",
+    station_name: "Sungai Test",
+    station_status: true,
+    latitude: 3.25,
+    longitude: 101.65,
+    normal_water_level: 10,
+    alert_water_level: 20,
+    warning_water_level: 30,
+    danger_water_level: 40,
+    districts: { name: "GOMBAK" },
+    current_levels: { current_level: 12.5, updated_at: "2026-08-29T07:45:00.000Z", alert_level: "0" },
+    cameras: null,
+};
+const camera: PublishedCamera = {
+    id: "2",
+    jps_camera_id: "2",
+    camera_name: "Batu Caves",
+    img_url: "",
+    districts: { name: "GOMBAK" },
+    station_id: null,
+    captured_at: null,
+};
+const point: TrendPoint = {
+    timestamp: 1,
+    currentLevel: 12.5,
+    alertLevel: 0,
+    recordedAt: "1970-01-01T00:00:00.001Z",
+};
 
 describe("buildDataFiles", () => {
     it("emits trends, cameras, stations in that order with a generatedAt envelope", () => {
         const files = buildDataFiles({
-            stations: [{ id: "s1" }],
-            cameras: [{ id: "c1" }],
-            trends: { s1: [{ timestamp: 1 }] },
+            stations: [station],
+            cameras: [camera],
+            trends: { "101": [point] },
             generatedAt: "2026-08-29T08:00:00.000Z",
         });
         expect(files.map((f) => f.key)).toEqual([
@@ -23,9 +54,9 @@ describe("buildDataFiles", () => {
         ]);
         expect(JSON.parse(files[2].body)).toEqual({
             generatedAt: "2026-08-29T08:00:00.000Z",
-            items: [{ id: "s1" }],
+            items: [station],
         });
-        expect(JSON.parse(files[0].body).items).toEqual({ s1: [{ timestamp: 1 }] });
+        expect(JSON.parse(files[0].body).items).toEqual({ "101": [point] });
     });
 });
 

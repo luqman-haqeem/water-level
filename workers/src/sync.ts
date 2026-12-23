@@ -6,7 +6,7 @@ import { readSyncState, recordSyncState } from "./syncState";
 import { appendTrends, readTrends } from "./trends";
 import { coordinatesFromStations, fetchCoordinates, mergeCoordinates, readPublishedStations } from "./coordinates";
 import { mergeStations, reusedStations, shouldFetchCoordinates } from "./districtPlan";
-import { readCameras } from "./cameraSync";
+import { readCameras } from "./snapshotFiles";
 import { indexCamerasByStation } from "./stationCameras";
 import { notifyDangerStations } from "./notify";
 import { HISTORY_CACHE_CONTROL, buildHistoryFile } from "./history";

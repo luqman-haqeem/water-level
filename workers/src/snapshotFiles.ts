@@ -1,4 +1,4 @@
-import { SNAPSHOT_KEYS } from "./shared";
+import { SNAPSHOT_KEYS, type CamerasSnapshot, type PublishedCamera } from "./shared";
 
 /**
  * The slice of R2 the read path actually uses, expressed structurally.
@@ -12,16 +12,6 @@ export interface SnapshotReader {
     get(key: string): Promise<{ text(): Promise<string> } | null>;
 }
 
-/** A camera as published in `cameras.json`. */
-export interface CameraEntry {
-    id: string;
-    jps_camera_id: string;
-    captured_at: string | null;
-    /** JPS id of the station this camera watches, when known. See cameraLinks.ts. */
-    station_id?: string | null;
-    [key: string]: unknown;
-}
-
 /**
  * Reads the published camera roster.
  *
@@ -29,11 +19,11 @@ export interface CameraEntry {
  * roster only decorates stations with their camera, so losing it degrades the badge
  * and the camera filter, while failing the run would cost the readings themselves.
  */
-export async function readCameras(reader: SnapshotReader): Promise<CameraEntry[]> {
+export async function readCameras(reader: SnapshotReader): Promise<PublishedCamera[]> {
     const object = await reader.get(SNAPSHOT_KEYS.cameras);
     if (!object) return [];
     try {
-        const parsed = JSON.parse(await object.text()) as { items?: CameraEntry[] };
+        const parsed = JSON.parse(await object.text()) as Partial<CamerasSnapshot>;
         return parsed.items ?? [];
     } catch (error) {
         console.warn(`cameras.json unreadable, nothing to mirror: ${error}`);

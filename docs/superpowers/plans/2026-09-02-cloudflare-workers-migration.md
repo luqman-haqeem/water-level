@@ -1290,6 +1290,8 @@ before the meter was known and is withdrawn.
 
 ## Rollback
 
+> Superseded by the Rollback section of the [cutover runbook](2026-11-20-cutover-runbook.md#rollback) (#117). Kept as a historical record.
+
 **Corrected 2026-09-09.** This section previously read "both backends write the same
 R2 keys, so cutover is reversible: set `CRONS_ENABLED=true` on Convex and disable the
 Worker crons." That is no longer true and must not be relied on. The keys still match,

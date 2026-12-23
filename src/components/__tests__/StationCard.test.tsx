@@ -12,7 +12,7 @@ vi.mock("@/services/notificationService", () => ({
     isSubscribedToStation: () => mockIsSubscribed,
 }));
 
-// Mock MicroTrendChart to avoid Convex dependency
+// Mock MicroTrendChart to keep the Snapshot store out of these tests
 vi.mock("@/components/MicroTrendChart", () => ({
     default: () => <div data-testid="micro-trend-chart" />,
 }));
@@ -52,8 +52,10 @@ Object.defineProperty(globalThis, 'Notification', {
 });
 
 const mockStation = {
-    id: "station123" as unknown as import("../../../convex/_generated/dataModel").Id<"stations">,
+    id: "101",
     station_name: "Test Station",
+    latitude: 3.1,
+    longitude: 101.5,
     districts: { name: "Test District" },
     current_levels: {
         current_level: 5.2,

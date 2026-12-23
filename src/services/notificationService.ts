@@ -87,7 +87,7 @@ function removeStoredStation(stationId: string): void {
  * failure rolls localStorage back, so "My Stations" never lists a station
  * that cannot alert this device.
  *
- * @param stationId - The station's Convex document ID
+ * @param stationId - The station's JPS id
  * @param stationName - Human-readable station name for display in the subscription dialog
  * @param district - District name, recorded on the `station_watched` event
  */

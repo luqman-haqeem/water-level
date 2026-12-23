@@ -94,6 +94,21 @@ Watch: GraphQL CPU / errors for `wl-sync`, the watchdog, and `meta.json` `publis
 
 ## Rollback
 
-Unset `VITE_SNAPSHOT_BASE_URL` is **not** a rollback — the new frontend has no Convex
-read path. Roll back by reverting the #64 merge on `main` and setting Convex
-`CRONS_ENABLED=true`. The Workers can keep running; nothing reads their bucket.
+There are two rollbacks, one for each side. The pre-migration frontend that read Convex
+directly is no longer supported: its backend and tables were deleted in #117.
+
+**Publishing side: the Standby takes over.** When `meta.json` has gone 45 minutes without
+a Worker publish, the Convex Standby publishes `stations.json`, `trends.json` and
+`meta.json` on its next 15-minute cycle (never `cameras.json` or camera frames)
+and stands down once the Worker publishes again. Nothing to switch. `"publisher":
+"standby"` in `meta.json` shows it is active. If the Worker is running but publishing bad
+data, the Standby sees a fresh Snapshot and stays out: roll `wl-sync` back
+(`npx wrangler rollback` in `workers/`). The rollback keeps KV, so the bad files stay up
+until JPS next changes its data. Or remove its cron trigger: the Standby takes over once
+`meta.json` is 45 minutes old. While the Standby publishes, no Notifications are sent.
+
+**Frontend side: restore the last good deploy.** Netlify → Deploys → pick the last good
+deploy that reads the Snapshot → *Publish deploy*, then **Lock to stop auto publishing**.
+Without the lock, the next push to `main` replaces it. Unlock once the fix is on `main`.
+Netlify deletes old deploys after its retention period (30 days by default). Don't go back to a deploy from before #64. Unsetting
+`VITE_SNAPSHOT_BASE_URL` is **not** a rollback: the frontend has no other read path.

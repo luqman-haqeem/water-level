@@ -1,4 +1,4 @@
-import { useState, useMemo, useCallback } from 'react'
+import { useState, useMemo } from 'react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -17,140 +17,38 @@ import {
     CameraIcon,
     TimeIcon
 } from '@/components/icons/IconLibrary'
-import { Id } from "../../convex/_generated/dataModel"
 import { useFilter, FilterOptions } from '../lib/FilterContext'
-import { useNow } from '@/hooks/useNow'
-import { STATUS_LABEL, evaluateStation, parseStatus, statusLevel } from '../../convex/lib/stationRules'
-
-// Remove the duplicate FilterOptions interface since it's now imported from FilterContext
-interface Station {
-    id: Id<"stations"> | number
-    station_name: string
-    districts: { name: string }
-    current_levels: {
-        current_level: number
-        updated_at: string | number | undefined
-        alert_level: string
-    } | null
-    cameras: {
-        img_url: string | undefined
-        jps_camera_id: string
-        is_enabled: boolean
-    } | null
-    station_status: boolean
-}
+import { STATUS_ORDER, type StatusCounts } from '@/lib/stationListQuery'
+import { STATUS_DOT_CLASS } from '@/lib/statusStyles'
+import { STATUS_LABEL, type Status } from '../../convex/lib/stationRules'
+import { districtName } from '@/lib/districtName'
+import type { PublishedStation } from '../../convex/lib/snapshotContract'
 
 interface AdvancedFilterProps {
-    stations: Station[]
+    stations: Pick<PublishedStation, 'districts'>[]
+    /** Stations per Status, from the Station list query. */
+    counts: StatusCounts
+    /** How many Stations match the current filters. */
+    resultCount: number
     className?: string
 }
 
 export default function AdvancedFilter({
     stations,
+    counts,
+    resultCount,
     className
 }: AdvancedFilterProps) {
     const [isOpen, setIsOpen] = useState(false)
 
     // Use the global filter context instead of local state
-    const { advancedFilters: filters, updateAdvancedFilters, clearAdvancedFilters, hasActiveAdvancedFilters } = useFilter()
+    const { advancedFilters: filters, updateAdvancedFilters, clearAdvancedFilters, hasActiveAdvancedFilters, activeAdvancedFilterCount } = useFilter()
 
     // Get unique districts
     const availableDistricts = useMemo(() => {
-        const districts = new Set(stations.map(station => station.districts.name))
+        const districts = new Set(stations.map(station => districtName(station)))
         return Array.from(districts).sort()
     }, [stations])
-
-    const now = useNow()
-
-    // Status statistics (count only stations passing the offline filter), bucketed on
-    // the shown Status so a Stale or missing Reading counts as "No data", never Normal.
-    // '-1' is not an integer key, so it keeps insertion order and lists last.
-    const alertLevelStats = useMemo(() => {
-        const stats: Record<string, number> = { '0': 0, '1': 0, '2': 0, '3': 0, '-1': 0 }
-        const filteredByOffline = filters.showOfflineStations
-            ? stations
-            : stations.filter(station => station.station_status)
-        filteredByOffline.forEach(station => {
-            stats[String(statusLevel(evaluateStation(station, now).status))]++
-        })
-        return stats
-    }, [stations, filters.showOfflineStations, now])
-
-    // Helper function to apply filters to stations
-    const applyFiltersToStations = useCallback((stationsToFilter: Station[], filtersToApply: FilterOptions) => {
-        let filtered = [...stationsToFilter]
-
-        // District filter
-        if (filtersToApply.districts.length > 0) {
-            filtered = filtered.filter(station =>
-                filtersToApply.districts.includes(station.districts.name)
-            )
-        }
-
-        // Alert level filter
-        if (filtersToApply.alertLevels.length > 0) {
-            filtered = filtered.filter(station =>
-                filtersToApply.alertLevels.includes(String(statusLevel(evaluateStation(station, now).status)))
-            )
-        }
-
-        // Camera filter
-        if (filtersToApply.showCameraOnly) {
-            filtered = filtered.filter(station => station.cameras !== null)
-        }
-
-        // Offline stations filter
-        if (!filtersToApply.showOfflineStations) {
-            filtered = filtered.filter(station => station.station_status)
-        }
-
-        // Water level range filter
-        if (filtersToApply.waterLevelRange.min !== null || filtersToApply.waterLevelRange.max !== null) {
-            filtered = filtered.filter(station => {
-                const level = station.current_levels?.current_level
-                if (level === undefined) return false
-
-                const minValid = filtersToApply.waterLevelRange.min === null || level >= filtersToApply.waterLevelRange.min
-                const maxValid = filtersToApply.waterLevelRange.max === null || level <= filtersToApply.waterLevelRange.max
-                return minValid && maxValid
-            })
-        }
-
-        // Sort results
-        filtered.sort((a, b) => {
-            let comparison = 0
-
-            switch (filtersToApply.sortBy) {
-                case 'name':
-                    comparison = a.station_name.localeCompare(b.station_name)
-                    break
-                case 'waterLevel': {
-                    const aLevel = a.current_levels?.current_level || 0
-                    const bLevel = b.current_levels?.current_level || 0
-                    comparison = aLevel - bLevel
-                    break
-                }
-                case 'lastUpdated': {
-                    const aTime = new Date(a.current_levels?.updated_at || 0).getTime()
-                    const bTime = new Date(b.current_levels?.updated_at || 0).getTime()
-                    comparison = bTime - aTime // Most recent first by default
-                    break
-                }
-                case 'district':
-                    comparison = a.districts.name.localeCompare(b.districts.name)
-                    break
-            }
-
-            return filtersToApply.sortOrder === 'desc' ? -comparison : comparison
-        })
-
-        return filtered
-    }, [now])
-
-    // Apply filters and return filtered stations
-    const filteredStations = useMemo(() => {
-        return applyFiltersToStations(stations, filters)
-    }, [stations, filters, applyFiltersToStations])
 
     // Update filters - no need to call onFilterChange since we use global context
     const updateFilters = (newFilters: Partial<FilterOptions>) => {
@@ -165,28 +63,6 @@ export default function AdvancedFilter({
         clearAdvancedFilters()
     }
 
-    // Count active filters - use the context function
-    const activeFilterCount = hasActiveAdvancedFilters ? Object.keys(filters).reduce((count, key) => {
-        const filterKey = key as keyof FilterOptions
-        switch (filterKey) {
-            case 'districts':
-            case 'alertLevels':
-                return count + (filters[filterKey].length > 0 ? 1 : 0)
-            case 'showCameraOnly':
-                return count + (filters[filterKey] ? 1 : 0)
-            case 'showOfflineStations':
-                return count + (filters[filterKey] !== false ? 1 : 0) // Updated: false is now default
-            case 'waterLevelRange':
-                return count + ((filters[filterKey].min !== null && filters[filterKey].min !== 0) || filters[filterKey].max !== null ? 1 : 0) // Updated: 0 is now default
-            case 'sortBy':
-                return count + (filters[filterKey] !== 'nearest' ? 1 : 0)
-            case 'sortOrder':
-                return count + (filters[filterKey] !== 'asc' ? 1 : 0)
-            default:
-                return count
-        }
-    }, 0) : 0
-
     const toggleDistrict = (district: string) => {
         const newDistricts = filters.districts.includes(district)
             ? filters.districts.filter(d => d !== district)
@@ -194,26 +70,12 @@ export default function AdvancedFilter({
         updateFilters({ districts: newDistricts })
     }
 
-    const toggleAlertLevel = (level: string) => {
+    const toggleAlertLevel = (level: Status) => {
         const newLevels = filters.alertLevels.includes(level)
             ? filters.alertLevels.filter(l => l !== level)
             : [...filters.alertLevels, level]
         updateFilters({ alertLevels: newLevels })
     }
-
-    const getAlertLevelIcon = (level: string) => {
-        const dotColors: Record<string, string> = {
-            '0': 'bg-normal',
-            '1': 'bg-alert',
-            '2': 'bg-warning',
-            '3': 'bg-danger',
-        }
-        const color = dotColors[level] || 'bg-muted-foreground/50'
-        return <span className={`w-2 h-2 rounded-full flex-shrink-0 ${color}`} aria-hidden="true" />
-    }
-
-    // Filter keys are the published scale, so parseStatus names them.
-    const getAlertLevelName = (level: string) => STATUS_LABEL[parseStatus(level)]
 
     return (
         <Dialog open={isOpen} onOpenChange={setIsOpen}>
@@ -231,7 +93,7 @@ export default function AdvancedFilter({
                     <span className="hidden sm:inline sm:ml-2">Filter</span>
                     {hasActiveAdvancedFilters && (
                         <Badge className="absolute -top-2 -right-2 h-5 w-5 p-0 text-xs">
-                            {activeFilterCount}
+                            {activeAdvancedFilterCount}
                         </Badge>
                     )}
                 </Button>
@@ -292,19 +154,19 @@ export default function AdvancedFilter({
                             Alert Levels ({filters.alertLevels.length} selected)
                         </label>
                         <div className="grid grid-cols-2 gap-2">
-                            {Object.entries(alertLevelStats).map(([level, count]) => (
+                            {STATUS_ORDER.map((status) => (
                                 <Button
-                                    key={level}
-                                    variant={filters.alertLevels.includes(level) ? "default" : "outline"}
+                                    key={status}
+                                    variant={filters.alertLevels.includes(status) ? "default" : "outline"}
                                     size="sm"
-                                    onClick={() => toggleAlertLevel(level)}
+                                    onClick={() => toggleAlertLevel(status)}
                                     className="justify-start theme-transition-colors"
                                 >
                                     <div className="flex items-center gap-2 w-full">
-                                        {getAlertLevelIcon(level)}
-                                        <span>{getAlertLevelName(level)}</span>
+                                        <span className={`w-2 h-2 rounded-full flex-shrink-0 ${STATUS_DOT_CLASS[status]}`} aria-hidden="true" />
+                                        <span>{STATUS_LABEL[status]}</span>
                                         <Badge variant="secondary" className="ml-auto">
-                                            {count}
+                                            {counts[status]}
                                         </Badge>
                                     </div>
                                 </Button>
@@ -429,7 +291,7 @@ export default function AdvancedFilter({
                             Reset
                         </Button>
                         <span className="text-sm text-muted-foreground">
-                            {filteredStations.length} results
+                            {resultCount} results
                         </span>
                     </div>
                 </div>

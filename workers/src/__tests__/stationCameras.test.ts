@@ -2,15 +2,14 @@ import { describe, it, expect } from "vitest";
 import { indexCamerasByStation } from "../stationCameras";
 import { CAMERA_STATION_LINKS } from "../cameraLinks";
 import { buildStations } from "../stationMapper";
-import type { CameraEntry } from "../cameraSync";
+import type { PublishedCamera } from "../shared";
+import { publishedCamera } from "./fixtures";
 import type { JpsStation } from "../jps";
 
 const [LINKED_CAMERA, LINKED_STATION] = Object.entries(CAMERA_STATION_LINKS)[0];
 
-const cam = (over: Partial<CameraEntry> = {}): CameraEntry => ({
-    id: LINKED_CAMERA, jps_camera_id: LINKED_CAMERA, captured_at: "2026-09-06T07:00:00.000Z",
-    img_url: "https://jps.test/1.jpg", ...over,
-});
+const cam = (over: Partial<PublishedCamera> = {}) =>
+    publishedCamera(LINKED_CAMERA, { captured_at: "2026-09-06T07:00:00.000Z", ...over });
 
 function jps(id: number): JpsStation {
     return {

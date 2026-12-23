@@ -7,8 +7,8 @@ import {
     SNAPSHOT_KEYS,
     buildDataFiles,
     buildMetaFile,
-    type SnapshotMeta,
 } from "../sync/snapshotBuilder";
+import type { SnapshotMeta } from "../lib/snapshotContract";
 import { latestJpsUpdate } from "../sync/changeDetection";
 import { decideStandby, type StandbyReason } from "./decide";
 import {

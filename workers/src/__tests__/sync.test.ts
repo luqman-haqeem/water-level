@@ -86,11 +86,16 @@ describe("happy path", () => {
         expect(Object.keys((await readJson(SNAPSHOT_KEYS.trends)).items)).toEqual(["160"]);
     });
 
-    it("excludes stations JPS does not mark active", async () => {
-        // Publishing these is why the app listed stations that had never reported (#85).
+    it("publishes Stations JPS marks Offline, marked Offline (ADR-0001)", async () => {
+        // They used to be dropped (#85), so a subscriber's Station vanished within a run.
+        // The app hides them by default instead.
         stubFetch({ districts: { 1: { stations: [station(), station({ id: 999, stationStatus: 0 })] } } });
         await runSync(env, { now, retry });
-        expect((await readJson(SNAPSHOT_KEYS.stations)).items.map((s: { id: string }) => s.id)).toEqual(["160"]);
+        const items = (await readJson(SNAPSHOT_KEYS.stations)).items as { id: string; station_status: boolean }[];
+        expect(items.map((s) => [s.id, s.station_status])).toEqual([
+            ["160", true],
+            ["999", false],
+        ]);
     });
 });
 

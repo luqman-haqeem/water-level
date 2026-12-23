@@ -78,4 +78,12 @@ describe("buildStations", () => {
         expect(built).toHaveLength(1);
         expect(built[0].current_levels!.current_level).toBe(9.9);
     });
+
+    it("publishes an Offline Station, marked Offline, rather than dropping it (ADR-0001)", () => {
+        const built = buildStations(district([jps({ id: 100 }), jps({ id: 200, stationStatus: 0 })]));
+        expect(built.map((s) => [s.id, s.station_status])).toEqual([
+            ["100", true],
+            ["200", false],
+        ]);
+    });
 });

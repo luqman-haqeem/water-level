@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { createSnapshotStore, type SnapshotState, type SnapshotStore } from "@/lib/snapshotStore";
 import { requireSnapshotBaseUrl } from "@/lib/snapshotEnv";
-import type { SnapshotFileName } from "@/lib/snapshotTypes";
+import type { SnapshotFileName } from "../../convex/lib/snapshotContract";
 
 const stores = new Map<SnapshotFileName, SnapshotStore<unknown>>();
 const listenerCleanups = new Map<SnapshotFileName, () => void>();

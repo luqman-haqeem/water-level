@@ -1,10 +1,6 @@
-import { computeAlertLevel, parseJpsDateToIso, parseThreshold, type PublishedStation } from "./shared";
+import { computeAlertLevel, parseJpsDateToIso, parseThreshold, type PublishedStation, type PublishedStationCamera } from "./shared";
 import type { DistrictOutcome, JpsStation } from "./jps";
 import type { Coordinates } from "./coordinates";
-import type { StationCamera } from "./stationCameras";
-
-/** A station as published in `stations.json`; the canonical type lives in the Station rules module. */
-export type SnapshotStation = PublishedStation;
 
 /**
  * Station identity is JPS's own `id`, stringified — the same value Convex stored as
@@ -32,8 +28,8 @@ export function toSnapshotStation(
     station: JpsStation,
     districtName: string,
     coordinates: Coordinates = {},
-    cameras: Record<string, StationCamera> = {}
-): SnapshotStation {
+    cameras: Record<string, PublishedStationCamera> = {}
+): PublishedStation {
     const currentWaterLevel =
         station.waterLevel === null || station.waterLevel === NO_READING ? null : station.waterLevel;
 
@@ -93,25 +89,26 @@ export function toSnapshotStation(
 /**
  * Flattens district outcomes into the published station list.
  *
- * Keeps the Convex filter `stationStatus == 1`: JPS lists decommissioned and
- * unconfigured stations, and publishing them is what left the app showing stations
- * that have never reported (#85). Sorted by id so the output is deterministic —
- * without it, district completion order would reshuffle the file every run and defeat
- * byte-comparison in tests.
+ * Publishes every Station JPS lists, Offline ones included and marked
+ * `station_status: false` (ADR-0001, #110). Dropping them made a subscriber's Station
+ * vanish within one run. The app hides Offline Stations by default, as the #85
+ * filter here used to, except from their subscribers.
+ *
+ * Sorted by id so the output is deterministic — without it, district completion
+ * order would reshuffle the file every run and defeat byte-comparison in tests.
  */
 export function buildStations(
     districts: DistrictOutcome[],
     coordinates: Coordinates = {},
-    cameras: Record<string, StationCamera> = {}
-): SnapshotStation[] {
+    cameras: Record<string, PublishedStationCamera> = {}
+): PublishedStation[] {
     // Keyed by id, so one JPS station can only ever produce one entry. Convex matched
     // on jpsSelId with `.first()` and quietly began writing to a second document,
     // leaving 270 records for 177 stations; a Map makes that failure unrepresentable
     // rather than something a later cleanup has to find.
-    const byId = new Map<string, SnapshotStation>();
+    const byId = new Map<string, PublishedStation>();
     for (const d of districts) {
         for (const s of d.stations) {
-            if (s.stationStatus !== 1) continue;
             byId.set(stationId(s), toSnapshotStation(s, d.districtName, coordinates, cameras));
         }
     }

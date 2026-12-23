@@ -31,7 +31,7 @@ export default function MicroTrendChart({
     dangerLevel,
     className
 }: MicroTrendChartProps) {
-    // Fetch trend data via Convex reactive subscription
+    // Fetch trend data from the Snapshot
     const { data: trendData } = useStationTrend(stationId)
 
     // Calculate micro chart path
