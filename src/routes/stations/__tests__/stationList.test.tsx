@@ -10,12 +10,13 @@ vi.hoisted(() => {
 import { LocationProvider } from "@/hooks/useLocation";
 import { resetSnapshotStoresForTests } from "@/hooks/useSnapshot";
 import { FilterProvider, type FilterOptions } from "@/lib/FilterContext";
+import type { TrendPoint } from "../../../../convex/lib/snapshotContract";
 import { StationsRoute } from "../index";
 import { StationDetailRoute } from "../$id";
 
 const getCurrentPosition = vi.fn();
 /** The published Trends; empty unless a test sets it. */
-let trends: Record<string, { timestamp: number; currentLevel: number }[]> = {};
+let trends: Record<string, Pick<TrendPoint, "timestamp" | "currentLevel">[]> = {};
 
 function station(id: string, station_name: string, latitude: number, alert_level = "0", overrides = {}) {
     return {
@@ -168,7 +169,7 @@ describe("Rate of Rise", () => {
 describe("height above Danger on the detail page", () => {
     it.each([
         { level: 4.6, text: "0.6 m above Danger" },
-        { level: 4, text: "At Danger level" },
+        { level: 4, text: "At Danger" },
     ])("reads $text at $level m, with Danger at 4 m", async ({ level, text }) => {
         const bangi = STATIONS[0].current_levels!;
         const original = bangi.current_level;

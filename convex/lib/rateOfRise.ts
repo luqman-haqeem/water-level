@@ -17,7 +17,10 @@ const MIN_RISE_METRES = 0.1;
 /** A step this big between two Readings may be a sensor glitch: Station 832 once moved 2.25 m in 20 minutes. */
 const JUMP_METRES = 1;
 
-/** The real change over the real time between two Readings, never scaled to a neat hour. */
+/**
+ * The real change and the real time between two Readings, never scaled to a neat hour.
+ * For metres per hour, divide one by the other.
+ */
 export interface RateOfRise {
     metres: number;
     minutes: number;
@@ -57,7 +60,7 @@ export function rateOfRise(
         .sort((a, b) => offTarget(a) - offTarget(b));
     if (!base) return null;
 
-    const metres = change(base, latest);
+    const metres = metresBetween(base, latest);
     return metres >= MIN_RISE_METRES ? { metres, minutes: gap(base) / MIN } : null;
 }
 
@@ -69,10 +72,10 @@ function withoutUnconfirmedJumps(readings: readonly TrendReading[]): TrendReadin
     const trusted: TrendReading[] = [];
     readings.forEach((reading, i) => {
         const previous = trusted.at(-1);
-        const step = previous ? change(previous, reading) : 0;
+        const step = previous ? metresBetween(previous, reading) : 0;
         if (previous && Math.abs(step) >= JUMP_METRES) {
             const next = readings[i + 1];
-            const confirmed = next !== undefined && change(previous, next) / step > 0.5;
+            const confirmed = next !== undefined && metresBetween(previous, next) / step > 0.5;
             if (!confirmed) return;
         }
         trusted.push(reading);
@@ -81,6 +84,6 @@ function withoutUnconfirmedJumps(readings: readonly TrendReading[]): TrendReadin
 }
 
 /** Metres from one Reading to a later one, to the millimetre: 3.3 - 3.2 is 0.0999... in floating point. */
-function change(from: TrendReading, to: TrendReading): number {
+function metresBetween(from: TrendReading, to: TrendReading): number {
     return Math.round((to.currentLevel - from.currentLevel) * 1000) / 1000;
 }

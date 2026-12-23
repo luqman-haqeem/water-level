@@ -55,8 +55,10 @@ function describeThresholdDistance(
             return { text: "No threshold levels published for this station", severity: "unknown" };
         case "atOrAboveDanger":
             return {
-                // Under half a centimetre would read "0 m above Danger".
-                text: distance.metres < 0.005 ? "At Danger level" : `${formatMetres(distance.metres)} above Danger`,
+                text:
+                    formatMetres(distance.metres) === formatMetres(0)
+                        ? "At Danger"
+                        : `${formatMetres(distance.metres)} above Danger`,
                 severity: "danger",
             };
         case "below": {
@@ -67,7 +69,7 @@ function describeThresholdDistance(
                       ? station.alert_water_level !== null && "alert"
                       : false;
             return {
-                text: `${distance.metres.toFixed(2)}m below ${distance.threshold}`,
+                text: `${formatMetres(distance.metres)} below ${distance.threshold}`,
                 severity: reached || "normal",
             };
         }
