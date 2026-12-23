@@ -7,8 +7,9 @@
  */
 
 import { evaluateStation, type PublishedStation } from "./shared";
+import type { FetchLike, StateStore } from "./ports";
 
-const COOLDOWN_SECONDS = 3600;
+export const COOLDOWN_SECONDS = 3600;
 
 export type NotifiableStation = Pick<PublishedStation, "id" | "station_name" | "station_status" | "current_levels">;
 
@@ -53,25 +54,34 @@ export function stationsToNotify<S extends NotifiableStation>(stations: S[], now
 
 const cooldownKey = (stationId: string) => `notif:${stationId}`;
 
+export interface NotifyPorts {
+    /** Holds the `notif:{id}` cooldowns. The same store the sync state lives in. */
+    state: StateStore;
+    fetch: FetchLike;
+    /** Absent on a deployment without OneSignal secrets: Notifications are skipped. */
+    oneSignal?: { appId: string; restApiKey: string };
+    siteUrl: string;
+    now: () => number;
+}
+
 /**
  * Sends danger alerts, one station at a time, respecting a one-hour per-station
  * cooldown.
  *
- * The cooldown is a KV key with a TTL rather than a logged timestamp we compare
+ * The cooldown is a key with a TTL rather than a logged timestamp we compare
  * against: expiry is the storage's job, so the window cannot drift or be mis-compared,
  * and nothing accumulates that later needs pruning.
  *
  * The key is written only after OneSignal accepts the request — a failed send must not
- * silence the station for an hour.
+ * silence the station for an hour. A cooldown that cannot be read counts as running:
+ * sending blind would re-send every cycle for as long as the store is down.
  */
 export async function notifyDangerStations(
-    env: Env,
     stations: NotifiableStation[],
-    now: () => number = Date.now
+    ports: NotifyPorts
 ): Promise<{ sent: number; skipped: number }> {
-    const appId = env.ONESIGNAL_APP_ID;
-    const restApiKey = env.ONESIGNAL_REST_API_KEY;
-    if (!appId || !restApiKey) {
+    const { state, oneSignal, now } = ports;
+    if (!oneSignal) {
         if (stations.length > 0) {
             console.warn("OneSignal not configured; skipping danger notifications");
         }
@@ -83,24 +93,30 @@ export async function notifyDangerStations(
 
     for (const station of stationsToNotify(stations, now())) {
         const key = cooldownKey(station.id);
-        if ((await env.SYNC_STATE.get(key)) !== null) {
+        try {
+            if ((await state.get(key)) !== null) {
+                skipped += 1;
+                continue;
+            }
+        } catch (error) {
+            console.error(`Cooldown for ${station.station_name} unreadable; not sending:`, error);
             skipped += 1;
             continue;
         }
 
         try {
-            const response = await fetch("https://api.onesignal.com/notifications", {
+            const response = await ports.fetch("https://api.onesignal.com/notifications", {
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json; charset=utf-8",
-                    Authorization: `Key ${restApiKey}`,
+                    Authorization: `Key ${oneSignal.restApiKey}`,
                 },
                 body: JSON.stringify(
                     buildNotificationPayload({
-                        appId,
+                        appId: oneSignal.appId,
                         stationId: station.id,
                         stationName: station.station_name,
-                        siteUrl: env.SITE_URL ?? "",
+                        siteUrl: ports.siteUrl,
                         sentAt: now(),
                     })
                 ),
@@ -113,10 +129,17 @@ export async function notifyDangerStations(
                 continue;
             }
 
-            await env.SYNC_STATE.put(key, "1", { expirationTtl: COOLDOWN_SECONDS });
-            sent += 1;
         } catch (error) {
-            console.error(`Failed to send danger alert for ${station.station_name}:`, error);
+            console.error(`Failed to send the Danger Notification for ${station.station_name}:`, error);
+            continue;
+        }
+
+        sent += 1;
+        try {
+            await state.put(key, "1", { ttlSeconds: COOLDOWN_SECONDS });
+        } catch (error) {
+            // Sent, but the cooldown did not stick: the next cycle may send it again.
+            console.error(`Cooldown write failed for ${station.station_name}:`, error);
         }
     }
 

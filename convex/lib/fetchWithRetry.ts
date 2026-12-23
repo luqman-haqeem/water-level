@@ -2,7 +2,8 @@ export interface FetchRetryOptions {
     timeoutMs?: number;
     retries?: number;
     backoffMs?: number;
-    fetchImpl?: typeof fetch;
+    /** Only ever called with a URL string, so any fetch-shaped function will do. */
+    fetchImpl?: (input: string, init?: RequestInit) => Promise<Response>;
     sleep?: (ms: number) => Promise<void>;
 }
 

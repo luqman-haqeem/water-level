@@ -12,6 +12,7 @@ import {
     type StationsSnapshot,
 } from "./shared";
 import { readSyncState } from "./syncState";
+import { kvState } from "./bindings";
 import type { RetryOverrides } from "./jps";
 import { SNAPSHOT_KEYS as KEYS } from "./shared";
 
@@ -142,7 +143,7 @@ export async function mirrorCameras(
 
     // The water level sync is the authority on whether JPS is up. Mirroring 31 frames
     // into a known outage just burns subrequests to collect 31 failures.
-    const state = await readSyncState(env.SYNC_STATE);
+    const state = await readSyncState(kvState(env.SYNC_STATE));
     if (state?.lastStatus === "upstream_error") {
         console.warn("JPS marked unreachable by the water level sync; skipping camera mirror");
         return { attempted: 0, uploaded: 0, skipped: "upstream_error" };
