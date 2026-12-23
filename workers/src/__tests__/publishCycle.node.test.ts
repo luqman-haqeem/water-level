@@ -447,6 +447,13 @@ describe("Notifications", () => {
         expect(h.state.values.has("notif:101")).toBe(false);
     });
 
+    it("counts a sent Notification as sent even when its cooldown cannot be written", async () => {
+        const h = dangerHarness();
+        h.state.setUnwritable();
+        expect((await h.cycle()).notifications).toEqual({ sent: 1, skipped: 0 });
+        expect(console.error).toHaveBeenCalledWith(expect.stringContaining("Cooldown write failed"), expect.anything());
+    });
+
     it("skips quietly when OneSignal is not configured", async () => {
         const h = dangerHarness({}, PRIMARY);
         expect((await h.cycle()).notifications.sent).toBe(0);

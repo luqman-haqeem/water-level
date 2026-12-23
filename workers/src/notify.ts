@@ -58,7 +58,7 @@ export interface NotifyPorts {
     /** Holds the `notif:{id}` cooldowns. The same store the sync state lives in. */
     state: StateStore;
     fetch: FetchLike;
-    /** Absent on a deployment without OneSignal secrets: alerts are skipped. */
+    /** Absent on a deployment without OneSignal secrets: Notifications are skipped. */
     oneSignal?: { appId: string; restApiKey: string };
     siteUrl: string;
     now: () => number;
@@ -74,7 +74,7 @@ export interface NotifyPorts {
  *
  * The key is written only after OneSignal accepts the request — a failed send must not
  * silence the station for an hour. A cooldown that cannot be read counts as running:
- * sending blind would re-alert every cycle for as long as the store is down.
+ * sending blind would re-send every cycle for as long as the store is down.
  */
 export async function notifyDangerStations(
     stations: NotifiableStation[],
@@ -129,10 +129,17 @@ export async function notifyDangerStations(
                 continue;
             }
 
-            sent += 1;
+        } catch (error) {
+            console.error(`Failed to send the Danger Notification for ${station.station_name}:`, error);
+            continue;
+        }
+
+        sent += 1;
+        try {
             await state.put(key, "1", { ttlSeconds: COOLDOWN_SECONDS });
         } catch (error) {
-            console.error(`Failed to send danger alert for ${station.station_name}:`, error);
+            // Sent, but the cooldown did not stick: the next cycle may send it again.
+            console.error(`Cooldown write failed for ${station.station_name}:`, error);
         }
     }
 

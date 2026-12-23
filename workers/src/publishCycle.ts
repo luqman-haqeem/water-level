@@ -17,7 +17,7 @@ import { coordinatesFromStations, fetchCoordinates, mergeCoordinates, readPublis
 import { mergeStations, reusedStations, shouldFetchCoordinates } from "./districtPlan";
 import { readCameras, type SnapshotReader } from "./snapshotFiles";
 import { indexCamerasByStation } from "./stationCameras";
-import { notifyDangerStations } from "./notify";
+import { notifyDangerStations, stationsToNotify } from "./notify";
 import { HISTORY_CACHE_CONTROL, buildHistoryFile } from "./history";
 import type { FetchLike, SnapshotStore, StateStore } from "./ports";
 
@@ -39,8 +39,8 @@ import type { FetchLike, SnapshotStore, StateStore } from "./ports";
  *
  * - A data file write fails: stop there. No state, no meta, no Notifications, no
  *   History. meta.json keeps describing the last complete Snapshot, the fingerprint is
- *   not recorded, so the next cycle redoes the work, and an alert never points at data
- *   the app cannot load.
+ *   not recorded, so the next cycle redoes the work, and a Notification never points at
+ *   data the app cannot load.
  * - The state cannot be read: publish anyway as if there were no previous state, but
  *   send no Notifications. Without the cooldowns every cycle would re-send (ADR-0003).
  * - meta, state or History writes fail: carry on. The data is already safe.
@@ -204,7 +204,7 @@ export async function runPublishCycle(ports: CyclePorts): Promise<CycleResult> {
     const failedDistricts = failed.map((d) => d.districtName);
 
     // Every district failed: JPS answered the summary but served nothing else. That is
-    // an upstream outage, not a successful sync — publishing here would at best repeat
+    // an upstream outage, not a successful cycle — publishing here would at best repeat
     // the last snapshot and at worst (nothing to fall back on) blank the app.
     if (summary.length > 0 && failed.length === summary.length) {
         const error = `All ${summary.length} district fetches failed`;
@@ -249,7 +249,7 @@ export async function runPublishCycle(ports: CyclePorts): Promise<CycleResult> {
     }
 
     // When some districts failed the fingerprint is withheld, so the next cycle
-    // re-fetches instead of treating a partial sync as complete.
+    // re-fetches instead of treating a partial cycle as complete.
     const row = await record({
         attemptedAt,
         status: "ok",
@@ -262,8 +262,8 @@ export async function runPublishCycle(ports: CyclePorts): Promise<CycleResult> {
     // describe data that has not been published.
     await publishMeta(row);
 
-    // 5. After publishing, never before: an alert that points at data the app cannot yet
-    // load is worse than one that arrives five seconds later.
+    // 5. After publishing, never before: a Notification that points at data the app cannot
+    // yet load is worse than one that arrives five seconds later.
     if (stateReadable) {
         done.notifications = await notifyDangerStations(stations, {
             state,
@@ -273,8 +273,9 @@ export async function runPublishCycle(ports: CyclePorts): Promise<CycleResult> {
             now,
         });
     } else {
-        console.error("Danger Notifications skipped: cooldowns unreadable");
-        done.notifications = { sent: 0, skipped: stations.length };
+        const held = stationsToNotify(stations, now()).length;
+        console.error(`${held} Danger Notification(s) skipped: cooldowns unreadable`);
+        done.notifications = { sent: 0, skipped: held };
     }
 
     // 6. Long-term history (#80), last: the least time-sensitive write. Keyed by the

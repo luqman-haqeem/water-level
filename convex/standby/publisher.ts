@@ -48,7 +48,7 @@ function snapshotFor(r2: R2Client): SnapshotStore {
  * Only the gate is the Standby's own. Everything after it is the Primary's Publish
  * Cycle (`workers/src/publishCycle.ts`) over the same KV state, so a failed District
  * keeps its Stations, meta.json reports upstream errors, and Danger Notifications keep
- * going out with the shared cooldown while the Worker is down (#115).
+ * going out with the shared cooldown while the Primary is down (#115).
  *
  * Never mirrors camera frames. One mirroring run moves 11.4 MB, more than half a
  * month's standby egress budget in a single invocation, and camera JPEGs were 97% of
