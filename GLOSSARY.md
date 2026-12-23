@@ -30,6 +30,14 @@ _Avoid_: outdated, offline (for this)
 Describes a Station JPS has marked as not reporting, whether temporarily or for good. An Offline Station is hidden by default but always shown to its subscribers, and it never sends a Notification. Offline is JPS's judgement about the Station; Stale is ours about a Reading.
 _Avoid_: inactive, disabled, dead
 
+**Rate of Rise**:
+How fast the water at a Station is climbing, in metres per hour, measured between two Readings about an hour apart. Always shown with the real time between them.
+_Avoid_: trend (for this), speed, velocity
+
+**Tidal Station**:
+A Station whose Readings follow the tide, so it can reach Danger at high tide without any storm.
+_Avoid_: coastal station, tide gate
+
 ### Publishing
 
 **Snapshot**:
@@ -67,8 +75,12 @@ _Avoid_: alert level, alert water level, danger level
 
 ### Notifications
 
+**Rise**:
+One Station's situation from entering Warning or Danger until it has stayed below Warning long enough to be over. Dipping below and coming back is the same Rise. It says nothing about whether the river overflowed.
+_Avoid_: event, flood, incident, episode
+
 **Notification**:
-A push message telling subscribers that a Station has reached Danger. No other Status sends one.
+A push message telling subscribers that a Station is at Warning and rising fast ("get ready"), or has reached Danger ("act now"). A Rise sends each at most once, and Rises at nearby Stations share them.
 _Avoid_: alert, danger alert
 
 **Subscription**:
