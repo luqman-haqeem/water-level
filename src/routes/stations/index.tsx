@@ -84,9 +84,43 @@ export function StationsRoute() {
 
     const now = useNow();
 
+    // Get subscribed station IDs - reactive to storage changes and window focus
+    const [subscribedIds, setSubscribedIds] = useState<string[]>(() =>
+        getSubscribedStationIds()
+    );
+
+    useEffect(() => {
+        const refresh = () => {
+            const fresh = getSubscribedStationIds();
+            setSubscribedIds((prev) => {
+                if (
+                    fresh.length !== prev.length ||
+                    fresh.some((id, i) => id !== prev[i])
+                ) {
+                    return fresh;
+                }
+                return prev;
+            });
+        };
+
+        window.addEventListener("storage", refresh);
+        window.addEventListener("focus", refresh);
+        return () => {
+            window.removeEventListener("storage", refresh);
+            window.removeEventListener("focus", refresh);
+        };
+    }, []);
+
+    // A subscriber's Offline Station is listed and counted even with "show offline"
+    // off (ADR-0001), matching the detail page's prev/next.
     const { ordered, counts } = useMemo(
-        () => queryStations(stationsData, advancedFilters, { now, position: location.coordinates }),
-        [stationsData, advancedFilters, now, location.coordinates]
+        () =>
+            queryStations(stationsData, advancedFilters, {
+                now,
+                position: location.coordinates,
+                subscribedIds,
+            }),
+        [stationsData, advancedFilters, now, location.coordinates, subscribedIds]
     );
 
     // Debounce search term
@@ -118,32 +152,6 @@ export function StationsRoute() {
         return () => window.removeEventListener("resize", checkMobile);
     }, []);
 
-    // Get subscribed station IDs - reactive to storage changes and window focus
-    const [subscribedIds, setSubscribedIds] = useState<string[]>(() =>
-        getSubscribedStationIds()
-    );
-
-    useEffect(() => {
-        const refresh = () => {
-            const fresh = getSubscribedStationIds();
-            setSubscribedIds((prev) => {
-                if (
-                    fresh.length !== prev.length ||
-                    fresh.some((id, i) => id !== prev[i])
-                ) {
-                    return fresh;
-                }
-                return prev;
-            });
-        };
-
-        window.addEventListener("storage", refresh);
-        window.addEventListener("focus", refresh);
-        return () => {
-            window.removeEventListener("storage", refresh);
-            window.removeEventListener("focus", refresh);
-        };
-    }, []);
 
     // My Stations section: stations the user has subscribed to
     const myStations = useMemo(() => {

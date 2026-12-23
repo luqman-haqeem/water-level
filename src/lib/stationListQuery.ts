@@ -42,21 +42,35 @@ export interface StationListItem extends StationRulesInput {
 export interface StationListResult<S> {
     /** The Stations matching every filter, sorted. */
     ordered: S[];
-    /** Stations per Status. Only `showOfflineStations` affects these. */
+    /** Stations per Status. Only which Offline Stations are shown affects these. */
     counts: StatusCounts;
 }
 
 export function queryStations<S extends StationListItem>(
     stations: readonly S[],
     criteria: StationListCriteria,
-    { now, position }: { now: number; position: Coordinates | null }
+    {
+        now,
+        position,
+        subscribedIds = [],
+    }: {
+        now: number;
+        position: Coordinates | null;
+        /**
+         * Stations the person is subscribed to. Offline Stations are hidden unless
+         * `showOfflineStations` is on, but a subscriber always sees their own (ADR-0001).
+         */
+        subscribedIds?: readonly string[];
+    }
 ): StationListResult<S> {
     const counts: StatusCounts = { Normal: 0, Alert: 0, Warning: 0, Danger: 0, Unknown: 0 };
     const ordered: S[] = [];
 
     for (const station of stations) {
         const { status, isOffline } = evaluateStation(station, now);
-        if (isOffline && !criteria.showOfflineStations) continue;
+        const hidden =
+            isOffline && !criteria.showOfflineStations && !subscribedIds.includes(String(station.id));
+        if (hidden) continue;
         counts[status]++;
         if (matches(station, status, criteria)) ordered.push(station);
     }

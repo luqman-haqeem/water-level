@@ -41,9 +41,10 @@ function station(id: string, overrides: Partial<StationListItem> = {}): StationL
 const run = (
     stations: StationListItem[],
     criteria: Partial<StationListCriteria> = {},
-    position: { latitude: number; longitude: number } | null = null
+    position: { latitude: number; longitude: number } | null = null,
+    subscribedIds: readonly string[] = []
 ) => {
-    const { ordered, counts } = queryStations(stations, { ...NO_FILTERS, ...criteria }, { now: NOW, position });
+    const { ordered, counts } = queryStations(stations, { ...NO_FILTERS, ...criteria }, { now: NOW, position, subscribedIds });
     return { ids: ordered.map((s) => s.id), counts };
 };
 
@@ -61,6 +62,16 @@ describe("filters", () => {
     it("hides Offline Stations unless asked", () => {
         expect(run(mixed).ids).not.toContain("offline");
         expect(run(mixed, { showOfflineStations: true }).ids).toContain("offline");
+    });
+
+    it("always shows an Offline Station to its subscriber, and counts it (ADR-0001)", () => {
+        const { ids, counts } = run(mixed, {}, null, ["offline"]);
+        expect(ids).toContain("offline");
+        expect(counts.Unknown).toBe(3);
+    });
+
+    it("does not let another Station's Subscription show an Offline Station", () => {
+        expect(run(mixed, {}, null, ["normal"]).ids).not.toContain("offline");
     });
 
     it("keeps Stations in any selected district", () => {

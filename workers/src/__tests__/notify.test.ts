@@ -44,8 +44,8 @@ describe("stationsToNotify", () => {
     });
 
     it("never notifies for an Offline Station, even at Danger with a recent Reading", () => {
-        // Holds today only because buildStations drops Offline Stations; once #110
-        // publishes them, this is the rule that keeps them silent (ADR-0001).
+        // Offline Stations are published (ADR-0001, #110), so this rule is all that
+        // keeps them silent.
         expect(stationsToNotify([station({ station_status: false, ageMs: 60_000 })], NOW)).toHaveLength(0);
     });
 

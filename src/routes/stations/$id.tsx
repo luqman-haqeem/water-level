@@ -21,6 +21,7 @@ import { queryStations } from "@/lib/stationListQuery";
 import MiniTrendChart from "@/components/MiniTrendChart";
 import { useEffect } from "react";
 import { useStationSubscription } from "@/hooks/useStationSubscription";
+import { getSubscribedStationIds } from "@/services/notificationService";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import NotificationPermissionDialog from "@/components/NotificationPermissionDialog";
@@ -89,16 +90,31 @@ export function StationDetailRoute() {
     const stationCamera = currentStation?.cameras ?? null;
     const stationFrameUrl = stationCamera ? cameraFrameUrl(snapshotBaseUrl(), stationCamera) : null;
 
+    const { isSubscribed, subscribe, unsubscribe } = useStationSubscription(
+        stationId || "",
+        currentStation?.station_name || "Unknown Station",
+        currentStation?.districts?.name
+    );
+
     // Fetch full station list only for prev/next navigation (cached from list page visit)
     const { data: stations } = useStations();
     const { advancedFilters } = useFilter();
     const now = useNow();
     // The position the list page obtained, if any. Never requested here.
     const { coordinates: position } = useLocation();
-    // The list page's order, so prev/next walks the list the visitor came from.
+    // The list page's order, so prev/next walks the list the visitor came from. A
+    // subscriber's Offline Station stays in it (ADR-0001); the stored Subscriptions are
+    // re-read when isSubscribed changes, so (un)subscribing here updates prev/next.
     const orderedStations = useMemo(
-        () => queryStations(stations ?? [], advancedFilters, { now, position }).ordered,
-        [stations, advancedFilters, now, position]
+        () =>
+            queryStations(stations ?? [], advancedFilters, {
+                now,
+                position,
+                subscribedIds: getSubscribedStationIds(),
+            }).ordered,
+        // isSubscribed isn't read here, but it's what changes when the stored Subscriptions do.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+        [stations, advancedFilters, now, position, isSubscribed]
     );
 
     const [isFullscreenOpen, setIsFullscreenOpen] = useState(false);
@@ -128,12 +144,6 @@ export function StationDetailRoute() {
             document.title = "River Water Level";
         };
     }, [currentStation]);
-
-    const { isSubscribed, subscribe, unsubscribe } = useStationSubscription(
-        stationId || "",
-        currentStation?.station_name || "Unknown Station",
-        currentStation?.districts?.name
-    );
 
     // Attribute opens that came from a push notification (#75)
     useEffect(() => {
