@@ -5,7 +5,8 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ChevronLeft, ChevronRight, Expand, BellOff, X } from "lucide-react";
 import { BellIcon, BellRingIcon } from "@/components/icons/IconLibrary";
 import useSwipeGestures from "@/hooks/useSwipeGestures";
-import AlertLevelBadge from "@/components/AlertLevelBadge";
+import StatusBadge from "@/components/StatusBadge";
+import { STATUS_TEXT_CLASS } from "@/lib/statusStyles";
 import WaterLevelGauge from "@/components/WaterLevelGauge";
 import LoadingSpinner from "@/components/LoadingSpinner";
 import { Badge } from "@/components/ui/badge";
@@ -29,15 +30,6 @@ import { cameraFrameUrl, NO_FRAME_IMAGE } from "@/lib/cameraImageUrl";
 import { snapshotBaseUrl } from "@/lib/snapshotEnv";
 import { formatThreshold } from "@/lib/thresholds";
 import { track, trackAlertOpenFromUrl } from "@/lib/analytics";
-
-// Severity colour for the hero number
-const HERO_LEVEL_COLOR: Record<Status, string> = {
-    Unknown: "text-muted-foreground",
-    Normal: "", // inherit default foreground
-    Alert: "text-alert",
-    Warning: "text-warning",
-    Danger: "text-danger",
-};
 
 type DeltaSeverity = "unknown" | "normal" | "alert" | "warning" | "danger";
 
@@ -219,7 +211,7 @@ export function StationDetailRoute() {
     // Plain-language delta to next threshold. The Station rules work out the
     // distance; the wording stays here.
     const thresholdDelta = evaluation ? describeThresholdDistance(evaluation.thresholdDistance, currentStation) : null;
-    const heroLevelColor = HERO_LEVEL_COLOR[status];
+    const heroLevelColor = STATUS_TEXT_CLASS[status];
 
     return (
         <>
@@ -310,7 +302,7 @@ export function StationDetailRoute() {
                             <p className="text-sm font-medium text-muted-foreground">
                                 Current Water Level
                             </p>
-                            <AlertLevelBadge
+                            <StatusBadge
                                 status={status}
                             />
                         </div>

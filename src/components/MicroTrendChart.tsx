@@ -1,6 +1,7 @@
 import { useMemo } from 'react'
 import { cn } from '@/lib/utils'
 import { useStationTrend } from '@/hooks/useWaterLevelHistory'
+import { STATUS_STROKE_CLASS } from '@/lib/statusStyles'
 import type { Status } from '../../convex/lib/stationRules'
 
 interface MicroTrendChartProps {
@@ -12,15 +13,6 @@ interface MicroTrendChartProps {
     normalLevel?: number | null
     dangerLevel?: number | null
     className?: string
-}
-
-// Unified status tokens
-const LINE_COLOR: Record<Status, string> = {
-    Unknown: 'stroke-muted-foreground',
-    Normal: 'stroke-normal',
-    Alert: 'stroke-alert',
-    Warning: 'stroke-warning',
-    Danger: 'stroke-danger',
 }
 
 export default function MicroTrendChart({
@@ -78,7 +70,7 @@ export default function MicroTrendChart({
         return pathPoints.join(' ')
     }, [trendData, normalLevel, dangerLevel])
 
-    const lineColor = LINE_COLOR[status]
+    const lineColor = STATUS_STROKE_CLASS[status]
 
     // Loading state - show animated placeholder
     if (trendData === undefined) {

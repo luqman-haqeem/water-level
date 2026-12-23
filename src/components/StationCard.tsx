@@ -4,11 +4,12 @@ import { Badge } from "@/components/ui/badge"
 import { cn } from '@/lib/utils'
 import formatTimestamp from '@/utils/timeUtils'
 import { useNow } from '@/hooks/useNow'
-import { evaluateStation, type Status } from '../../convex/lib/stationRules'
+import { evaluateStation } from '../../convex/lib/stationRules'
 import { districtName } from '@/lib/districtName'
 import type { PublishedStation } from '../../convex/lib/snapshotContract'
 import { formatDistance } from '@/utils/locationUtils'
-import AlertLevelBadge from "@/components/AlertLevelBadge"
+import StatusBadge from "@/components/StatusBadge"
+import { STATUS_CARD_BG_CLASS, STATUS_TEXT_CLASS } from "@/lib/statusStyles"
 import WaterLevelGauge from "@/components/WaterLevelGauge"
 import { haptics } from '@/utils/haptics'
 import {
@@ -33,22 +34,6 @@ interface StationCardProps {
     distance?: number
 }
 
-const CARD_BG: Record<Status, string> = {
-    Unknown: 'opacity-60',
-    Normal: '',
-    Alert: 'bg-alert/5',
-    Warning: 'bg-warning/8',
-    Danger: 'bg-danger/10',
-};
-
-const LEVEL_COLOR: Record<Status, string> = {
-    Unknown: 'text-muted-foreground',
-    Normal: '',  // inherit default foreground
-    Alert: 'text-alert',
-    Warning: 'text-warning',
-    Danger: 'text-danger',
-};
-
 export default function StationCard({
     station,
     isSelected,
@@ -71,8 +56,8 @@ export default function StationCard({
 
     // Severity styling: colour the data, not the container.
     // Normal cards are plain; only exceptions get visual treatment.
-    const cardBg = CARD_BG[status];
-    const levelColor = LEVEL_COLOR[status];
+    const cardBg = STATUS_CARD_BG_CLASS[status];
+    const levelColor = STATUS_TEXT_CLASS[status];
 
     const handleBellClick = (e: React.MouseEvent) => {
         e.stopPropagation();
@@ -161,7 +146,7 @@ export default function StationCard({
                         {/* Right: Status */}
                         <div className="text-right">
                             <div className="flex items-center gap-1 justify-end">
-                                <AlertLevelBadge
+                                <StatusBadge
                                     status={status}
                                     className="text-xs"
                                 />

@@ -12,7 +12,7 @@ const minutesAgo = (m: number) => new Date(NOW - m * 60_000).toISOString();
 
 const NO_FILTERS: StationListCriteria = {
     districts: [],
-    alertLevels: [],
+    statuses: [],
     sortBy: "name",
     sortOrder: "asc",
     showCameraOnly: false,
@@ -82,11 +82,11 @@ describe("filters", () => {
     });
 
     it("keeps Stations with any selected Status", () => {
-        expect(run(mixed, { alertLevels: ["Danger", "Alert"] }).ids).toEqual(["alert", "danger"]);
+        expect(run(mixed, { statuses: ["Danger", "Alert"] }).ids).toEqual(["alert", "danger"]);
     });
 
     it("treats Offline Stations, and those with a Stale or no Reading, as Unknown", () => {
-        expect(run(mixed, { alertLevels: ["Unknown"], showOfflineStations: true }).ids).toEqual([
+        expect(run(mixed, { statuses: ["Unknown"], showOfflineStations: true }).ids).toEqual([
             "no-reading",
             "offline",
             "stale",
@@ -105,7 +105,7 @@ describe("filters", () => {
     });
 
     it("combines filters", () => {
-        expect(run(mixed, { districts: ["Klang"], alertLevels: ["Alert", "Warning"] }).ids).toEqual(["warning"]);
+        expect(run(mixed, { districts: ["Klang"], statuses: ["Alert", "Warning"] }).ids).toEqual(["warning"]);
     });
 });
 
@@ -119,7 +119,7 @@ describe("counts", () => {
 
     it.each<[string, Partial<StationListCriteria>]>([
         ["district", { districts: ["Gombak"] }],
-        ["Status", { alertLevels: ["Danger"] }],
+        ["Status", { statuses: ["Danger"] }],
         ["camera", { showCameraOnly: true }],
         ["water level", { waterLevelRange: { min: 3, max: 4 } }],
     ])("is not changed by the %s filter", (_name, criteria) => {
@@ -130,7 +130,7 @@ describe("counts", () => {
         "matches the list length when only %s is selected",
         (status) => {
             for (const showOfflineStations of [false, true]) {
-                const { ids, counts } = run(mixed, { alertLevels: [status], showOfflineStations });
+                const { ids, counts } = run(mixed, { statuses: [status], showOfflineStations });
                 expect(ids).toHaveLength(counts[status]);
             }
         }

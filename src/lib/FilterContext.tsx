@@ -8,7 +8,7 @@ export type FilterOptions = StationListCriteria
 // Default filter state
 const DEFAULT_FILTERS: FilterOptions = {
     districts: [],
-    alertLevels: [],
+    statuses: [],
     sortBy: 'nearest',
     sortOrder: 'asc',
     showCameraOnly: false,
@@ -28,19 +28,25 @@ interface FilterContextType {
 
 const FilterContext = createContext<FilterContextType | undefined>(undefined);
 
+/** What may be found under the storage key: today's fields, plus `alertLevels`, the old name for `statuses`. */
+type SavedFilters = Partial<Record<keyof FilterOptions | 'alertLevels', unknown>>
+
 /**
  * Reads filters saved by any earlier version. Before #116 Statuses were saved as "-1".."3",
  * and the range minimum defaulted to 0, which hid Stations with no Reading. That default
- * was saved for every visitor, so a saved 0 is read as no minimum.
+ * was saved for every visitor, so a saved 0 is read as no minimum. Before #122 `statuses`
+ * was saved as `alertLevels`; that is read when `statuses` is absent and never written back.
  */
-const restoreFilters = (saved: Partial<Record<keyof FilterOptions, unknown>> | null): FilterOptions => {
-    const range = saved?.waterLevelRange as Partial<FilterOptions['waterLevelRange']> | null | undefined;
-    const levels: unknown[] = Array.isArray(saved?.alertLevels) ? saved.alertLevels : [];
+const restoreFilters = (saved: SavedFilters | null): FilterOptions => {
+    const { alertLevels: legacyStatuses, ...current } = saved ?? {};
+    const range = current.waterLevelRange as Partial<FilterOptions['waterLevelRange']> | null | undefined;
+    const savedStatuses = current.statuses !== undefined ? current.statuses : legacyStatuses;
+    const statuses: unknown[] = Array.isArray(savedStatuses) ? savedStatuses : [];
     return {
         ...DEFAULT_FILTERS,
-        ...(saved as Partial<FilterOptions> | null),
-        districts: Array.isArray(saved?.districts) ? saved.districts : [],
-        alertLevels: levels
+        ...(current as Partial<FilterOptions>),
+        districts: Array.isArray(current.districts) ? current.districts : [],
+        statuses: statuses
             .map((entry) => STATUS_ORDER.find((status) => entry === status || entry === String(statusLevel(status))))
             .filter((status): status is Status => status !== undefined),
         waterLevelRange: { min: range?.min || null, max: range?.max ?? null },
@@ -77,7 +83,7 @@ const saveFiltersToStorage = (filters: FilterOptions) => {
 const countActiveFilters = (filters: FilterOptions): number =>
     [
         filters.districts.length > 0,
-        filters.alertLevels.length > 0,
+        filters.statuses.length > 0,
         filters.showCameraOnly,
         filters.showOfflineStations,
         filters.waterLevelRange.min !== null || filters.waterLevelRange.max !== null,
