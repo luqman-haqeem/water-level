@@ -68,11 +68,14 @@ export interface CyclePorts {
 }
 
 /**
- * - `published`: new data files were built (see `writeFailures` for whether they landed).
+ * - `published`: new data files were written, and meta.json after them unless it is in
+ *   `writeFailures`.
+ * - `write_failed`: new data was built but a data file could not be written, so the
+ *   cycle stopped; the app still shows the previous Snapshot.
  * - `unchanged`: JPS has nothing new since the last recorded fingerprint; only meta.
  * - `upstream_error`: the summary failed or every District did; only meta.
  */
-export type CycleOutcome = "published" | "unchanged" | "upstream_error";
+export type CycleOutcome = "published" | "write_failed" | "unchanged" | "upstream_error";
 
 export interface CycleResult {
     outcome: CycleOutcome;
@@ -245,7 +248,7 @@ export async function runPublishCycle(ports: CyclePorts): Promise<CycleResult> {
         [SNAPSHOT_KEYS.trends, trends],
         [SNAPSHOT_KEYS.stations, stations],
     ] as const) {
-        if (!(await put(key, serializeEnvelope(attemptedAt, items)))) return done;
+        if (!(await put(key, serializeEnvelope(attemptedAt, items)))) return { ...done, outcome: "write_failed" };
     }
 
     // When some districts failed the fingerprint is withheld, so the next cycle

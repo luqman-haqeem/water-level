@@ -514,7 +514,7 @@ describe("when the Snapshot cannot be written", () => {
 
         const result = await h.cycle();
 
-        expect(result).toMatchObject({ writeFailures: [SNAPSHOT_KEYS.stations], notifications: { sent: 0 } });
+        expect(result).toMatchObject({ outcome: "write_failed", writeFailures: [SNAPSHOT_KEYS.stations], notifications: { sent: 0 } });
         expect(h.snapshot.writes.map((x) => x.key)).toEqual([SNAPSHOT_KEYS.trends]);
         expect(h.state.values.has(SYNC_STATE_KEY)).toBe(false);
         expect(h.jps.oneSignalCalls()).toHaveLength(0);
