@@ -1,219 +1,323 @@
-import { renderHook, act, waitFor } from "@testing-library/react";
+import { renderHook, act } from "@testing-library/react";
 import { useStationSubscription } from "@/hooks/useStationSubscription";
+import type { SubscribeResult } from "@/services/notificationService";
+import type { PushSupport } from "@/utils/pushSupport";
 
-// Mock the notificationService
-const mockSubscribeToStation = vi.fn().mockResolvedValue({ permissionGranted: true });
-const mockUnsubscribeFromStation = vi.fn().mockResolvedValue(undefined);
-const mockIsSubscribedToStation = vi.fn().mockReturnValue(false);
+const mockSubscribeToStation = vi.fn();
+const mockUnsubscribeFromStation = vi.fn();
+const mockIsSubscribedToStation = vi.fn();
 
 vi.mock("@/services/notificationService", () => ({
-    subscribeToStation: (...args: unknown[]) =>
-        mockSubscribeToStation(...args),
-    unsubscribeFromStation: (...args: unknown[]) =>
-        mockUnsubscribeFromStation(...args),
-    isSubscribedToStation: (...args: unknown[]) =>
-        mockIsSubscribedToStation(...args),
-    getSubscribedStations: () => [],
-    getSubscribedStationIds: () => [],
-    saveSubscribedStations: vi.fn(),
-    reconcileTagsWithLocalStorage: vi.fn(),
+    subscribeToStation: (...args: unknown[]) => mockSubscribeToStation(...args),
+    unsubscribeFromStation: (...args: unknown[]) => mockUnsubscribeFromStation(...args),
+    isSubscribedToStation: (...args: unknown[]) => mockIsSubscribedToStation(...args),
 }));
 
 // jsdom has no push support; default to a device that can receive push
+let mockPushSupport: PushSupport = "supported";
 let mockCanReceivePush = true;
 vi.mock("@/utils/pushSupport", () => ({
+    getPushSupport: () => mockPushSupport,
     canReceivePush: () => mockCanReceivePush,
 }));
 
-// Mock react-onesignal for the hook's permission check
-vi.mock("react-onesignal", () => ({
-    default: {
-        Notifications: {
-            permission: true,
-        },
-        User: {
-            PushSubscription: {
-                optedIn: true,
-            },
-            getTags: vi.fn().mockResolvedValue({}),
-        },
-    },
+const mockToast = vi.fn();
+vi.mock("@/hooks/use-toast", () => ({
+    useToast: () => ({ toast: mockToast }),
 }));
+
+type Input = Parameters<typeof useStationSubscription>[0];
+
+const STATION: Input = {
+    stationId: "ABC123",
+    stationName: "Test Station",
+    district: "Klang",
+    status: "Normal",
+    currentLevel: 5.2,
+};
+
+const BLOCKED_TOAST = {
+    title: "Notifications blocked",
+    description: "Notifications blocked — enable in browser settings",
+};
+
+const renderSubscription = (overrides: Partial<Input> = {}) =>
+    renderHook(() => useStationSubscription({ ...STATION, ...overrides }));
+
+const setPermission = (permission: NotificationPermission) =>
+    vi.stubGlobal("Notification", { permission });
 
 describe("useStationSubscription", () => {
     beforeEach(() => {
-        localStorage.clear();
         vi.clearAllMocks();
-        mockIsSubscribedToStation.mockReturnValue(false);
+        mockPushSupport = "supported";
         mockCanReceivePush = true;
+        setPermission("granted");
+        mockIsSubscribedToStation.mockReturnValue(false);
+        mockSubscribeToStation.mockResolvedValue({ permissionGranted: true });
+        mockUnsubscribeFromStation.mockResolvedValue(undefined);
     });
 
-    it("returns isSubscribed=false initially for a station", () => {
-        const { result } = renderHook(() =>
-            useStationSubscription("ABC123", "Test Station")
-        );
-
-        expect(result.current.isSubscribed).toBe(false);
+    afterEach(() => {
+        vi.unstubAllGlobals();
     });
 
-    it("after calling subscribe(), isSubscribed becomes true", async () => {
-        mockSubscribeToStation.mockImplementation(async () => {
+    describe("state", () => {
+        it("starts not subscribed and not loading for a Station that isn't stored", () => {
+            const { result } = renderSubscription();
+
+            expect(result.current.isSubscribed).toBe(false);
+            expect(result.current.isLoading).toBe(false);
+        });
+
+        it("starts subscribed when the Station is stored", () => {
             mockIsSubscribedToStation.mockReturnValue(true);
-            return { permissionGranted: true };
+
+            const { result } = renderSubscription();
+
+            expect(result.current.isSubscribed).toBe(true);
+            expect(mockIsSubscribedToStation).toHaveBeenCalledWith("ABC123");
         });
 
-        const { result } = renderHook(() =>
-            useStationSubscription("ABC123", "Test Station")
-        );
+        it("keeps the subscription across a remount, until it is toggled off", async () => {
+            const stored = new Set<string>();
+            mockIsSubscribedToStation.mockImplementation((id: string) => stored.has(id));
+            mockSubscribeToStation.mockImplementation(async (id: string) => {
+                stored.add(id);
+                return { permissionGranted: true };
+            });
+            mockUnsubscribeFromStation.mockImplementation(async (id: string) => {
+                stored.delete(id);
+            });
 
-        await act(async () => {
-            await result.current.subscribe();
+            const first = renderSubscription();
+            await act(async () => first.result.current.toggle());
+            first.unmount();
+
+            const second = renderSubscription();
+            expect(second.result.current.isSubscribed).toBe(true);
+            await act(async () => second.result.current.toggle());
+            second.unmount();
+
+            expect(renderSubscription().result.current.isSubscribed).toBe(false);
         });
 
-        expect(result.current.isSubscribed).toBe(true);
-        expect(mockSubscribeToStation).toHaveBeenCalledWith("ABC123", "Test Station", undefined);
-    });
-
-    it("after calling unsubscribe(), isSubscribed becomes false", async () => {
-        // Start subscribed
-        mockIsSubscribedToStation.mockReturnValue(true);
-
-        const { result } = renderHook(() =>
-            useStationSubscription("ABC123", "Test Station")
-        );
-
-        expect(result.current.isSubscribed).toBe(true);
-
-        mockUnsubscribeFromStation.mockImplementation(async () => {
-            mockIsSubscribedToStation.mockReturnValue(false);
-        });
-
-        await act(async () => {
-            await result.current.unsubscribe();
-        });
-
-        expect(result.current.isSubscribed).toBe(false);
-        expect(mockUnsubscribeFromStation).toHaveBeenCalledWith("ABC123");
-    });
-
-    it("persists state to localStorage for optimistic UI", async () => {
-        mockSubscribeToStation.mockImplementation(async () => {
+        it("does not report subscribed when this device cannot receive push (#78)", () => {
+            // Stored in localStorage, but e.g. an iOS Safari tab or revoked permission
             mockIsSubscribedToStation.mockReturnValue(true);
-            return { permissionGranted: true };
+            mockCanReceivePush = false;
+
+            const { result } = renderSubscription();
+
+            expect(result.current.isSubscribed).toBe(false);
         });
 
-        const { result } = renderHook(() =>
-            useStationSubscription("ABC123", "Test Station")
-        );
+        it("is subscribed optimistically, and loading until the service answers", async () => {
+            let resolveSubscribe!: (value: SubscribeResult) => void;
+            mockSubscribeToStation.mockReturnValue(
+                new Promise<SubscribeResult>((resolve) => {
+                    resolveSubscribe = resolve;
+                })
+            );
+            const { result } = renderSubscription();
 
-        await act(async () => {
-            await result.current.subscribe();
-        });
+            act(() => result.current.toggle());
 
-        // The subscribe function should have been called which updates localStorage
-        expect(mockSubscribeToStation).toHaveBeenCalledWith("ABC123", "Test Station", undefined);
-        expect(result.current.isSubscribed).toBe(true);
-    });
-
-    it("loads initial state from localStorage on mount", () => {
-        // Simulate that the station is already subscribed in localStorage
-        mockIsSubscribedToStation.mockReturnValue(true);
-
-        const { result } = renderHook(() =>
-            useStationSubscription("ABC123", "Test Station")
-        );
-
-        expect(result.current.isSubscribed).toBe(true);
-    });
-
-    it("does not report subscribed when this device cannot receive push (#78)", () => {
-        // Stored in localStorage, but e.g. an iOS Safari tab or revoked permission
-        mockIsSubscribedToStation.mockReturnValue(true);
-        mockCanReceivePush = false;
-
-        const { result } = renderHook(() =>
-            useStationSubscription("ABC123", "Test Station")
-        );
-
-        expect(result.current.isSubscribed).toBe(false);
-    });
-
-    it("handles permission denied gracefully", async () => {
-        mockSubscribeToStation.mockRejectedValueOnce(
-            new Error("Permission denied")
-        );
-
-        const { result } = renderHook(() =>
-            useStationSubscription("ABC123", "Test Station")
-        );
-
-        await act(async () => {
-            await result.current.subscribe();
-        });
-
-        // Should not throw, isSubscribed remains false
-        expect(result.current.isSubscribed).toBe(false);
-        expect(result.current.isLoading).toBe(false);
-    });
-
-    it("handles OneSignal not loaded gracefully", async () => {
-        // When OneSignal is not loaded, subscribeToStation still updates localStorage
-        mockSubscribeToStation.mockImplementation(async () => {
-            // Simulates localStorage-only update (OneSignal error handled internally)
-            mockIsSubscribedToStation.mockReturnValue(true);
-            return { permissionGranted: true };
-        });
-
-        const { result } = renderHook(() =>
-            useStationSubscription("ABC123", "Test Station")
-        );
-
-        await act(async () => {
-            await result.current.subscribe();
-        });
-
-        // Should still work with localStorage fallback
-        expect(result.current.isSubscribed).toBe(true);
-    });
-
-    it("shows isLoading=true while async operation is in progress", async () => {
-        let resolveSubscribe: (value: { permissionGranted: boolean }) => void;
-        const subscribePromise = new Promise<{ permissionGranted: boolean }>((resolve) => {
-            resolveSubscribe = resolve;
-        });
-
-        mockSubscribeToStation.mockImplementation(() => subscribePromise);
-
-        const { result } = renderHook(() =>
-            useStationSubscription("ABC123", "Test Station")
-        );
-
-        // Start subscribe but don't await
-        let subscribeAction: Promise<{ permissionGranted: boolean }>;
-        act(() => {
-            subscribeAction = result.current.subscribe();
-        });
-
-        // Should be loading
-        await waitFor(() => {
+            expect(result.current.isSubscribed).toBe(true);
             expect(result.current.isLoading).toBe(true);
-        });
+            expect(mockToast).not.toHaveBeenCalled();
 
-        // Resolve and complete
-        await act(async () => {
-            mockIsSubscribedToStation.mockReturnValue(true);
-            resolveSubscribe!({ permissionGranted: true });
-            await subscribeAction;
-        });
+            await act(async () => resolveSubscribe({ permissionGranted: true }));
 
-        expect(result.current.isLoading).toBe(false);
+            expect(result.current.isSubscribed).toBe(true);
+            expect(result.current.isLoading).toBe(false);
+        });
     });
 
-    it("returns isLoading=false initially", () => {
-        const { result } = renderHook(() =>
-            useStationSubscription("ABC123", "Test Station")
+    describe("toggle when not subscribed", () => {
+        it("subscribes straight away when permission is already granted", async () => {
+            const { result } = renderSubscription();
+
+            await act(async () => result.current.toggle());
+
+            expect(mockSubscribeToStation).toHaveBeenCalledWith("ABC123", "Test Station", "Klang");
+            expect(result.current.isSubscribed).toBe(true);
+            expect(mockToast).toHaveBeenCalledExactlyOnceWith({
+                title: "🔔 Subscribed to Test Station",
+                description: "You'll receive alerts when this station reaches danger level",
+            });
+        });
+
+        it("shows the Danger toast when the Status is Danger", async () => {
+            const { result } = renderSubscription({ status: "Danger", currentLevel: 9.4 });
+
+            await act(async () => result.current.toggle());
+
+            expect(mockToast).toHaveBeenCalledExactlyOnceWith({
+                title: "⚠️ Test Station is currently at Danger level",
+                description: "Current level: 9.4m",
+            });
+        });
+
+        it("words a missing reading as unknown in the Danger toast", async () => {
+            const { result } = renderSubscription({ status: "Danger", currentLevel: null });
+
+            await act(async () => result.current.toggle());
+
+            expect(mockToast).toHaveBeenCalledExactlyOnceWith(
+                expect.objectContaining({ description: "Current level: unknownm" })
+            );
+        });
+
+        it.each(["Unknown", "Normal", "Alert", "Warning"] as const)(
+            "shows the Subscribed toast when the Status is %s",
+            async (status) => {
+                const { result } = renderSubscription({ status });
+
+                await act(async () => result.current.toggle());
+
+                expect(mockToast).toHaveBeenCalledExactlyOnceWith(
+                    expect.objectContaining({ title: "🔔 Subscribed to Test Station" })
+                );
+            }
         );
 
-        expect(result.current.isLoading).toBe(false);
+        it("opens the iOS install dialog instead of subscribing in an iOS browser tab", async () => {
+            mockPushSupport = "ios-install-required";
+            const { result } = renderSubscription();
+            expect(result.current.dialogProps.iosInstallOpen).toBe(false);
+
+            await act(async () => result.current.toggle());
+
+            expect(result.current.dialogProps.iosInstallOpen).toBe(true);
+            expect(result.current.dialogProps.stationId).toBe("ABC123");
+            expect(mockSubscribeToStation).not.toHaveBeenCalled();
+            expect(mockToast).not.toHaveBeenCalled();
+
+            act(() => result.current.dialogProps.onIosInstallOpenChange(false));
+
+            expect(result.current.dialogProps.iosInstallOpen).toBe(false);
+        });
+
+        it("says push isn't available when the browser has no push support", async () => {
+            mockPushSupport = "unsupported";
+            const { result } = renderSubscription();
+
+            await act(async () => result.current.toggle());
+
+            expect(mockToast).toHaveBeenCalledExactlyOnceWith({
+                title: "Alerts not available",
+                description: "This browser can't receive push notifications.",
+            });
+            expect(mockSubscribeToStation).not.toHaveBeenCalled();
+        });
+
+        it("says notifications are blocked, without subscribing, when permission is denied", async () => {
+            setPermission("denied");
+            const { result } = renderSubscription();
+
+            await act(async () => result.current.toggle());
+
+            expect(mockToast).toHaveBeenCalledExactlyOnceWith(BLOCKED_TOAST);
+            expect(mockSubscribeToStation).not.toHaveBeenCalled();
+            expect(result.current.isSubscribed).toBe(false);
+        });
+
+        it("asks first when permission is undecided, and subscribes on confirm", async () => {
+            setPermission("default");
+            const { result } = renderSubscription();
+            expect(result.current.dialogProps.permissionOpen).toBe(false);
+
+            await act(async () => result.current.toggle());
+
+            expect(result.current.dialogProps.permissionOpen).toBe(true);
+            expect(mockSubscribeToStation).not.toHaveBeenCalled();
+
+            await act(async () => {
+                result.current.dialogProps.onPermissionConfirm();
+                result.current.dialogProps.onPermissionOpenChange(false);
+            });
+
+            expect(result.current.dialogProps.permissionOpen).toBe(false);
+            expect(mockSubscribeToStation).toHaveBeenCalledWith("ABC123", "Test Station", "Klang");
+            expect(result.current.isSubscribed).toBe(true);
+            expect(mockToast).toHaveBeenCalledExactlyOnceWith(
+                expect.objectContaining({ title: "🔔 Subscribed to Test Station" })
+            );
+        });
+
+        it("reverts and says notifications are blocked when the subscribe is denied", async () => {
+            mockSubscribeToStation.mockResolvedValue({ permissionGranted: false, reason: "denied" });
+            const { result } = renderSubscription();
+
+            await act(async () => result.current.toggle());
+
+            expect(result.current.isSubscribed).toBe(false);
+            expect(mockToast).toHaveBeenCalledExactlyOnceWith(BLOCKED_TOAST);
+        });
+
+        it.each([
+            ["fails", () => mockSubscribeToStation.mockResolvedValue({ permissionGranted: false, reason: "unavailable" })],
+            ["throws", () => mockSubscribeToStation.mockRejectedValue(new Error("OneSignal down"))],
+        ])("reverts and says setup didn't work when the subscribe %s", async (_, arrange) => {
+            arrange();
+            const { result } = renderSubscription();
+
+            await act(async () => result.current.toggle());
+
+            expect(result.current.isSubscribed).toBe(false);
+            expect(result.current.isLoading).toBe(false);
+            expect(mockToast).toHaveBeenCalledExactlyOnceWith({
+                title: "Alerts not turned on",
+                description: "We couldn't set up notifications on this device. Please try again.",
+            });
+        });
+    });
+
+    describe("toggle when subscribed", () => {
+        beforeEach(() => mockIsSubscribedToStation.mockReturnValue(true));
+
+        it("unsubscribes and says so", async () => {
+            const { result } = renderSubscription();
+
+            await act(async () => result.current.toggle());
+
+            expect(mockUnsubscribeFromStation).toHaveBeenCalledWith("ABC123");
+            expect(mockSubscribeToStation).not.toHaveBeenCalled();
+            expect(result.current.isSubscribed).toBe(false);
+            expect(result.current.isLoading).toBe(false);
+            expect(mockToast).toHaveBeenCalledExactlyOnceWith({
+                title: "🔕 Unsubscribed from Test Station",
+                description: "You'll no longer receive alerts for this station",
+            });
+        });
+
+        it("goes back to the stored state when unsubscribing throws", async () => {
+            mockUnsubscribeFromStation.mockRejectedValue(new Error("OneSignal down"));
+            const { result } = renderSubscription();
+
+            await act(async () => result.current.toggle());
+
+            expect(result.current.isSubscribed).toBe(true);
+            expect(result.current.isLoading).toBe(false);
+        });
+    });
+
+    describe("isBlocked", () => {
+        it.each([
+            ["denied", true],
+            ["default", false],
+            ["granted", false],
+        ] as const)("with permission %s is %s", (permission, expected) => {
+            setPermission(permission);
+
+            expect(renderSubscription().result.current.isBlocked).toBe(expected);
+        });
+
+        it("is false when the browser has no Notification API", () => {
+            vi.stubGlobal("Notification", undefined);
+
+            expect(renderSubscription().result.current.isBlocked).toBe(false);
+        });
     });
 });

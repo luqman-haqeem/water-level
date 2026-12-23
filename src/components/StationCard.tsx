@@ -22,10 +22,7 @@ import {
 import { BellOff } from 'lucide-react'
 import MicroTrendChart from './MicroTrendChart'
 import { useStationSubscription } from '@/hooks/useStationSubscription'
-import { useToast } from '@/hooks/use-toast'
-import NotificationPermissionDialog from '@/components/NotificationPermissionDialog'
-import IosInstallDialog from '@/components/IosInstallDialog'
-import { getPushSupport } from '@/utils/pushSupport'
+import SubscriptionDialogs from '@/components/SubscriptionDialogs'
 
 interface StationCardProps {
     station: PublishedStation
@@ -60,92 +57,28 @@ export default function StationCard({
     showGauge = false,
     distance
 }: StationCardProps) {
-    const { isSubscribed, subscribe, unsubscribe } = useStationSubscription(station.id, station.station_name, station.districts?.name);
-    const { toast } = useToast();
     const [animKey, setAnimKey] = useState(0);
-    const [showPermDialog, setShowPermDialog] = useState(false);
-    const [showIosDialog, setShowIosDialog] = useState(false);
 
     const now = useNow();
     const { status, isStale: stale } = evaluateStation(station, now);
+    const { isSubscribed, isBlocked, toggle, dialogProps } = useStationSubscription({
+        stationId: station.id,
+        stationName: station.station_name,
+        district: station.districts?.name,
+        status,
+        currentLevel: station.current_levels?.current_level,
+    });
 
     // Severity styling: colour the data, not the container.
     // Normal cards are plain; only exceptions get visual treatment.
     const cardBg = CARD_BG[status];
     const levelColor = LEVEL_COLOR[status];
 
-    const doSubscribe = async () => {
-        const result = await subscribe();
-        if (result.permissionGranted) {
-            if (status === 'Danger') {
-                toast({
-                    title: `\u26A0\uFE0F ${station.station_name} is currently at Danger level`,
-                    description: `Current level: ${station.current_levels?.current_level ?? 'unknown'}m`,
-                });
-            } else {
-                toast({
-                    title: `\uD83D\uDD14 Subscribed to ${station.station_name}`,
-                    description: "You'll receive alerts when this station reaches danger level",
-                });
-            }
-        } else if (result.reason === "denied") {
-            toast({
-                title: "Notifications blocked",
-                description: "Notifications blocked \u2014 enable in browser settings",
-            });
-        } else {
-            toast({
-                title: "Alerts not turned on",
-                description: "We couldn't set up notifications on this device. Please try again.",
-            });
-        }
-    };
-
     const handleBellClick = (e: React.MouseEvent) => {
         e.stopPropagation();
         setAnimKey(k => k + 1);
-
-        if (isSubscribed) {
-            unsubscribe().catch(() => {
-                // silently handle background unsubscribe failure
-            });
-            toast({
-                title: `\uD83D\uDD15 Unsubscribed from ${station.station_name}`,
-                description: "You'll no longer receive alerts for this station",
-            });
-        } else {
-            const support = getPushSupport();
-            if (support === "ios-install-required") {
-                setShowIosDialog(true);
-                return;
-            }
-            if (support === "unsupported") {
-                toast({
-                    title: "Alerts not available",
-                    description: "This browser can't receive push notifications.",
-                });
-                return;
-            }
-            // Read permission at click time for accurate functional check
-            const permissionState = typeof Notification !== 'undefined' ? Notification.permission : 'default';
-            if (permissionState === 'denied') {
-                toast({
-                    title: "Notifications blocked",
-                    description: "Notifications blocked \u2014 enable in browser settings",
-                });
-                return;
-            }
-            if (permissionState === 'default') {
-                setShowPermDialog(true);
-                return;
-            }
-            // Permission already granted
-            doSubscribe();
-        }
+        toggle();
     };
-
-    // Render-time check for visual indicator (may be slightly stale if user changes permission mid-session)
-    const isDenied = typeof Notification !== 'undefined' && Notification.permission === 'denied';
 
     return (
         <>
@@ -185,7 +118,7 @@ export default function StationCard({
                         </div>
                         <button
                             type="button"
-                            aria-label={isDenied ? "Notifications blocked" : "Toggle notification subscription"}
+                            aria-label={isBlocked ? "Notifications blocked" : "Toggle notification subscription"}
                             data-subscribed={isSubscribed ? "true" : "false"}
                             onClick={handleBellClick}
                             className="ml-2 p-1 rounded-full hover:bg-muted transition-colors flex-shrink-0"
@@ -193,7 +126,7 @@ export default function StationCard({
                             <span key={animKey} className={cn("inline-flex", animKey > 0 && "animate-bell-ring")}>
                                 {isSubscribed ? (
                                     <BellRingIcon size="sm" className="text-primary" />
-                                ) : isDenied ? (
+                                ) : isBlocked ? (
                                     <BellOff className="h-4 w-4 text-muted-foreground opacity-50" />
                                 ) : (
                                     <BellIcon size="sm" className="text-muted-foreground" />
@@ -276,16 +209,7 @@ export default function StationCard({
                 </CardContent>
             </Card>
 
-            <IosInstallDialog
-                open={showIosDialog}
-                onOpenChange={setShowIosDialog}
-                stationId={station.id}
-            />
-            <NotificationPermissionDialog
-                open={showPermDialog}
-                onOpenChange={setShowPermDialog}
-                onConfirm={doSubscribe}
-            />
+            <SubscriptionDialogs {...dialogProps} />
         </>
     )
 }
