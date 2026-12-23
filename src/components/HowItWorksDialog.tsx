@@ -128,7 +128,7 @@ export default function HowItWorksDialog({
                         </Callout>
                         <Callout
                             icon={<BellIcon size="sm" />}
-                            title="Tap the bell to get alerts"
+                            title="Tap the bell to get notifications"
                         >
                             You&apos;ll get a push notification the moment that
                             station reaches Danger level — even when the app is

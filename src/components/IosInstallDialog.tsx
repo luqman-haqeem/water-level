@@ -36,9 +36,9 @@ export default function IosInstallDialog({
         <Dialog open={open} onOpenChange={onOpenChange}>
             <DialogContent>
                 <DialogHeader>
-                    <DialogTitle>Add to Home Screen for alerts</DialogTitle>
+                    <DialogTitle>Add to Home Screen for notifications</DialogTitle>
                     <DialogDescription>
-                        On iPhone and iPad, flood alerts only work when the app is
+                        On iPhone and iPad, flood notifications only work when the app is
                         opened from your Home Screen, not from a browser tab.
                     </DialogDescription>
                 </DialogHeader>

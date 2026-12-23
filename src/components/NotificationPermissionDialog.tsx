@@ -22,10 +22,10 @@ export default function NotificationPermissionDialog({
         <Dialog open={open} onOpenChange={onOpenChange}>
             <DialogContent>
                 <DialogHeader>
-                    <DialogTitle>Enable Flood Alerts</DialogTitle>
+                    <DialogTitle>Enable Flood Notifications</DialogTitle>
                     <DialogDescription>
                         You&apos;ll receive a push notification when this station
-                        reaches Danger level. Alerts are rare - typically during
+                        reaches Danger level. Notifications are rare - typically during
                         heavy rain seasons.
                     </DialogDescription>
                 </DialogHeader>
@@ -42,7 +42,7 @@ export default function NotificationPermissionDialog({
                             onOpenChange(false);
                         }}
                     >
-                        Enable Alerts
+                        Enable Notifications
                     </Button>
                 </div>
             </DialogContent>

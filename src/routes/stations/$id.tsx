@@ -252,17 +252,17 @@ export function StationDetailRoute() {
                         {isSubscribed ? (
                             <>
                                 <BellRingIcon size="sm" className="text-current" />
-                                <span>Alerts On</span>
+                                <span>Notifications On</span>
                             </>
                         ) : isBlocked ? (
                             <>
                                 <BellOff className="h-4 w-4 opacity-50" />
-                                <span>Alerts Blocked</span>
+                                <span>Notifications Blocked</span>
                             </>
                         ) : (
                             <>
                                 <BellIcon size="sm" className="text-current" />
-                                <span>Get Alerts</span>
+                                <span>Get Notifications</span>
                             </>
                         )}
                     </Button>
@@ -277,7 +277,7 @@ export function StationDetailRoute() {
                     {showDetailHint && (
                         <div className="mb-4 p-3 bg-primary/5 border border-primary/20 rounded-lg flex items-start justify-between gap-2">
                             <p className="text-sm text-muted-foreground">
-                                This shows how close the river is to flooding. Tap &quot;Get Alerts&quot; to be notified when it reaches Danger level.
+                                This shows how close the river is to flooding. Tap &quot;Get Notifications&quot; to be notified when it reaches Danger level.
                             </p>
                             <button onClick={dismissDetailHint} aria-label="Dismiss" className="text-muted-foreground hover:text-foreground flex-shrink-0">
                                 <X className="w-4 h-4" />
