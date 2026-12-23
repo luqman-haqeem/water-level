@@ -29,7 +29,8 @@ export interface StandbyPorts {
     /** The Primary's KV namespace over the REST API (ADR-0003). */
     state: StateStore;
     fetch: FetchLike;
-    config: CycleConfig;
+    /** No `publisher`: `runStandbyPublish` always marks the Snapshot as the Standby's. */
+    config: Omit<CycleConfig, "publisher">;
     now?: () => number;
     retry?: RetryOverrides;
 }
@@ -85,7 +86,7 @@ export async function runStandbyPublish(ports: StandbyPorts): Promise<StandbyRes
         snapshot: snapshotFor(ports.r2),
         state: ports.state,
         fetch: ports.fetch,
-        config: ports.config,
+        config: { ...ports.config, publisher: "standby" },
         now,
         retry: ports.retry,
     });
