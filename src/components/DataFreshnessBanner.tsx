@@ -1,7 +1,7 @@
 import { useSnapshot } from "@/hooks/useSnapshot";
 import { useOnlineStatus } from "@/hooks/useOnlineStatus";
 import { getFreshnessState } from "@/lib/freshness";
-import type { SnapshotMeta } from "@/lib/snapshotTypes";
+import type { SnapshotMeta } from "../../convex/lib/snapshotContract";
 import formatTimestamp from "@/utils/timeUtils";
 import { cn } from "@/lib/utils";
 

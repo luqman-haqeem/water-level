@@ -1,18 +1,11 @@
 import { CAMERA_STATION_LINKS } from "./cameraLinks";
-import type { CameraEntry } from "./snapshotFiles";
-import type { PublishedStationCamera } from "./shared";
+import type { PublishedCamera, PublishedStationCamera } from "./shared";
 
 /**
- * The camera attached to a station in `stations.json`.
+ * Indexes cameras by the station they watch: the `cameras` field of `stations.json`.
  *
- * Shape is the frontend's contract, inherited from the Convex query: `StationCard`
- * shows a badge when it is present, `/stations/$id` offers a "has a camera" filter over
- * it, and the detail page renders the frame only when `is_enabled` is true.
- */
-export type StationCamera = PublishedStationCamera;
-
-/**
- * Indexes cameras by the station they watch.
+ * `StationCard` shows a badge when it is present, `/stations/$id` offers a "has a camera"
+ * filter over it, and the detail page renders the frame only when `is_enabled` is true.
  *
  * The link is static (`cameraLinks.ts`) because JPS publishes nothing connecting the
  * two; the roster supplies the rest, so `captured_at` stays whatever the mirror last
@@ -27,8 +20,8 @@ export type StationCamera = PublishedStationCamera;
  * rather than silently overwriting it — which order won was previously down to roster
  * ordering, so the station could change camera between runs for no visible reason.
  */
-export function indexCamerasByStation(cameras: CameraEntry[]): Record<string, StationCamera> {
-    const out: Record<string, StationCamera> = {};
+export function indexCamerasByStation(cameras: PublishedCamera[]): Record<string, PublishedStationCamera> {
+    const out: Record<string, PublishedStationCamera> = {};
     for (const camera of cameras) {
         const stationId = camera.station_id ?? CAMERA_STATION_LINKS[camera.jps_camera_id];
         if (!stationId) continue;

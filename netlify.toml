@@ -42,8 +42,8 @@
 #   'unsafe-inline' in style-src - required by Tailwind/Radix inline styles.
 # *.convex.cloud is deliberately absent: the browser no longer opens a Convex
 # connection at all (src/lib/convexClient.ts and ConvexProvider were removed
-# with the snapshot read path). Convex is now reachable only from the sync
-# pipeline, server-side.
+# with the snapshot read path). Convex now only runs the Standby
+# publisher, server-side.
 # Google Fonts is deliberately absent: nothing in the app loads it (the stale
 # runtimeCaching rule for it in vite.config.ts is vestigial).
 [[headers]]

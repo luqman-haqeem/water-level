@@ -1,5 +1,5 @@
 import { STALENESS_THRESHOLD_MS } from "../lib/retention";
-import type { SnapshotMeta } from "../sync/snapshotBuilder";
+import type { SnapshotMeta } from "../lib/snapshotContract";
 
 export type StandbyReason =
     | "worker-healthy"

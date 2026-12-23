@@ -20,7 +20,7 @@ const NO_FILTERS: StationListCriteria = {
     waterLevelRange: { min: null, max: null },
 };
 
-const reading = (current_level: number, alert_level = "0", updated_at: string | number | undefined = minutesAgo(5)) => ({
+const reading = (current_level: number, alert_level = "0", updated_at: string | undefined = minutesAgo(5)) => ({
     current_level,
     alert_level,
     updated_at,
@@ -31,6 +31,8 @@ function station(id: string, overrides: Partial<StationListItem> = {}): StationL
         id,
         station_name: id,
         station_status: true,
+        latitude: 0,
+        longitude: 0,
         districts: { name: "Klang" },
         current_levels: reading(1),
         cameras: null,
@@ -52,7 +54,7 @@ const mixed = [
     station("normal"),
     station("alert", { current_levels: reading(2, "1"), districts: { name: "Gombak" } }),
     station("warning", { current_levels: reading(3, "2") }),
-    station("danger", { current_levels: reading(4, "3"), cameras: { jps_camera_id: "1" } }),
+    station("danger", { current_levels: reading(4, "3"), cameras: { jps_camera_id: "1", img_url: "", is_enabled: true, captured_at: null } }),
     station("stale", { current_levels: reading(5, "3", minutesAgo(46)) }),
     station("no-reading", { current_levels: null }),
     station("offline", { station_status: false, current_levels: reading(6, "3") }),
@@ -140,7 +142,7 @@ describe("sorting", () => {
     const stations = [
         station("c", { station_name: "Cheras", districts: { name: "Klang" }, current_levels: reading(2, "0", minutesAgo(10)), latitude: 3.3, longitude: 101.5 }),
         station("x", { station_name: "Xavier", districts: { name: "Petaling" }, current_levels: null }),
-        station("a", { station_name: "Ampang", districts: { name: "Sepang" }, current_levels: reading(-1, "0", Date.parse(minutesAgo(1))), latitude: 3.2, longitude: 101.5 }),
+        station("a", { station_name: "Ampang", districts: { name: "Sepang" }, current_levels: reading(-1, "0", minutesAgo(1)), latitude: 3.2, longitude: 101.5 }),
         station("m", { station_name: "Morib", districts: { name: "Hulu" }, current_levels: null }),
         station("b", { station_name: "Bangi", districts: { name: "Gombak" }, current_levels: reading(9, "0", minutesAgo(30)), latitude: 3.1, longitude: 101.5 }),
     ];
@@ -159,7 +161,7 @@ describe("sorting", () => {
     });
 
     it.each(["", "not a date", undefined])("puts a Reading timed %j last by last updated", (updated_at) => {
-        const untimed = station("untimed", { station_name: "Aaa", current_levels: { ...reading(1), updated_at } });
+        const untimed = station("untimed", { station_name: "Aaa", current_levels: { ...reading(1), updated_at: updated_at as string } });
         for (const sortOrder of ["asc", "desc"] as const) {
             expect(run([untimed, station("timed")], { sortBy: "lastUpdated", sortOrder }).ids).toEqual(["timed", "untimed"]);
         }
@@ -195,7 +197,6 @@ describe("distanceToStation", () => {
 
     it("has no answer without a position or without coordinates", () => {
         expect(distanceToStation({ latitude: 4, longitude: 101 }, null)).toBeNull();
-        expect(distanceToStation({}, { latitude: 3, longitude: 101 })).toBeNull();
         // JPS gives 0 when it has no coordinates.
         expect(distanceToStation({ latitude: 0, longitude: 0 }, { latitude: 3, longitude: 101 })).toBeNull();
     });

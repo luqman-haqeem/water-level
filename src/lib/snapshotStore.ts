@@ -1,4 +1,4 @@
-import type { SnapshotFileName } from "./snapshotTypes";
+import type { SnapshotFileName } from "../../convex/lib/snapshotContract";
 
 export interface SnapshotState<T> {
     data: T | undefined;

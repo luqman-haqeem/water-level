@@ -9,6 +9,8 @@
  * rules (ADR-0002).
  */
 import { evaluateStation, type Status, type StationRulesInput } from "../../convex/lib/stationRules";
+import type { PublishedStation } from "../../convex/lib/snapshotContract";
+import { districtName } from "@/lib/districtName";
 import { calculateDistance, type Coordinates } from "@/utils/locationUtils";
 
 /** The order Statuses are listed in, wherever they are shown with their counts. */
@@ -30,14 +32,8 @@ export interface StationListCriteria {
 }
 
 /** The fields of a published Station this query reads. */
-export interface StationListItem extends StationRulesInput {
-    id: string | number;
-    station_name: string;
-    latitude?: number;
-    longitude?: number;
-    districts: { name: string };
-    cameras: object | null;
-}
+export type StationListItem = StationRulesInput &
+    Pick<PublishedStation, "id" | "station_name" | "latitude" | "longitude" | "districts" | "cameras">;
 
 export interface StationListResult<S> {
     /** The Stations matching every filter, sorted. */
@@ -92,7 +88,7 @@ export function distanceToStation(
 
 function matches(station: StationListItem, status: Status, criteria: StationListCriteria): boolean {
     const { districts, alertLevels, showCameraOnly, waterLevelRange } = criteria;
-    if (districts.length > 0 && !districts.includes(station.districts.name)) return false;
+    if (districts.length > 0 && !districts.includes(districtName(station))) return false;
     if (alertLevels.length > 0 && !alertLevels.includes(status)) return false;
     if (showCameraOnly && station.cameras === null) return false;
 
@@ -125,7 +121,7 @@ function sortStations<S extends StationListItem>(
             }
             return (
                 compare(a.station.station_name, b.station.station_name) ||
-                compare(String(a.station.id), String(b.station.id))
+                compare(a.station.id, b.station.id)
             );
         })
         .map(({ station }) => station);
@@ -141,7 +137,7 @@ function sortValue(
         case "name":
             return station.station_name;
         case "district":
-            return station.districts.name;
+            return districtName(station);
         case "waterLevel":
             return station.current_levels?.current_level ?? null;
         case "lastUpdated": {

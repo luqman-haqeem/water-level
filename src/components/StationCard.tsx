@@ -5,6 +5,8 @@ import { cn } from '@/lib/utils'
 import formatTimestamp from '@/utils/timeUtils'
 import { useNow } from '@/hooks/useNow'
 import { evaluateStation, type Status } from '../../convex/lib/stationRules'
+import { districtName } from '@/lib/districtName'
+import type { PublishedStation } from '../../convex/lib/snapshotContract'
 import { formatDistance } from '@/utils/locationUtils'
 import AlertLevelBadge from "@/components/AlertLevelBadge"
 import WaterLevelGauge from "@/components/WaterLevelGauge"
@@ -18,7 +20,6 @@ import {
     BellRingIcon,
 } from '@/components/icons/IconLibrary'
 import { BellOff } from 'lucide-react'
-import { Id } from "../../convex/_generated/dataModel"
 import MicroTrendChart from './MicroTrendChart'
 import { useStationSubscription } from '@/hooks/useStationSubscription'
 import { useToast } from '@/hooks/use-toast'
@@ -26,35 +27,10 @@ import NotificationPermissionDialog from '@/components/NotificationPermissionDia
 import IosInstallDialog from '@/components/IosInstallDialog'
 import { getPushSupport } from '@/utils/pushSupport'
 
-interface Station {
-    id: Id<"stations"> | number
-    station_name: string
-    districts: {
-        name: string
-    }
-    current_levels: {
-        current_level: number
-        updated_at: string | number | undefined
-        alert_level: string
-    } | null
-    cameras: {
-        img_url: string | undefined
-        jps_camera_id: string
-        is_enabled: boolean
-    } | null
-    // null = JPS publishes no threshold for this station. Must not be coerced to
-    // 0: `level >= 0` is true for every reading, which is the #73 DANGER bug.
-    normal_water_level: number | null
-    alert_water_level: number | null
-    warning_water_level: number | null
-    danger_water_level: number | null
-    station_status: boolean
-}
-
 interface StationCardProps {
-    station: Station
+    station: PublishedStation
     isSelected: boolean
-    onSelect: (station: Station) => void
+    onSelect: (station: PublishedStation) => void
     className?: string
     showGauge?: boolean
     distance?: number
@@ -84,7 +60,7 @@ export default function StationCard({
     showGauge = false,
     distance
 }: StationCardProps) {
-    const { isSubscribed, subscribe, unsubscribe } = useStationSubscription(station.id.toString(), station.station_name, station.districts?.name);
+    const { isSubscribed, subscribe, unsubscribe } = useStationSubscription(station.id, station.station_name, station.districts?.name);
     const { toast } = useToast();
     const [animKey, setAnimKey] = useState(0);
     const [showPermDialog, setShowPermDialog] = useState(false);
@@ -199,7 +175,7 @@ export default function StationCard({
                                 )}
                             </div>
                             <div className="flex items-center justify-between">
-                                <p className="text-metadata truncate">{station.districts.name}</p>
+                                <p className="text-metadata truncate">{districtName(station)}</p>
                                 {distance !== undefined && (
                                     <Badge variant="secondary" className="ml-2 text-xs">
                                         {formatDistance(distance)}
@@ -241,7 +217,7 @@ export default function StationCard({
                         {/* Center: Mini Trend Chart */}
                         <div className="flex-1 flex justify-center px-4">
                             <MicroTrendChart
-                                stationId={station.id.toString()}
+                                stationId={station.id}
                                 currentLevel={station.current_levels?.current_level ?? 0}
                                 status={status}
                                 normalLevel={station.normal_water_level}
@@ -303,7 +279,7 @@ export default function StationCard({
             <IosInstallDialog
                 open={showIosDialog}
                 onOpenChange={setShowIosDialog}
-                stationId={station.id.toString()}
+                stationId={station.id}
             />
             <NotificationPermissionDialog
                 open={showPermDialog}

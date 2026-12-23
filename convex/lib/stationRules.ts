@@ -88,20 +88,11 @@ export function statusLevel(status: Status): -1 | 0 | 1 | 2 | 3 {
 }
 
 /**
- * The fields of a published Station these rules read. Looser than `PublishedStation`
- * so callers holding older local copies of the type can pass them as they are.
+ * The fields of a published Station these rules read. Thresholds are optional so a caller
+ * that only needs the Status can pass a narrower `Pick`.
  */
-export interface StationRulesInput {
-    station_status: boolean;
-    current_levels: {
-        current_level: number;
-        updated_at: string | number | null | undefined;
-        alert_level: string;
-    } | null;
-    alert_water_level?: number | null;
-    warning_water_level?: number | null;
-    danger_water_level?: number | null;
-}
+export type StationRulesInput = Pick<PublishedStation, "station_status" | "current_levels"> &
+    Partial<Pick<PublishedStation, "alert_water_level" | "warning_water_level" | "danger_water_level">>;
 
 export interface StationEvaluation {
     /** The Status to show, bucket, sort and colour on. Unknown when Stale or Offline. */

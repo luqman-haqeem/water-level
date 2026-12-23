@@ -1,15 +1,14 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { env } from "cloudflare:test";
-import { SNAPSHOT_KEYS } from "../shared";
+import { SNAPSHOT_KEYS, type PublishedCamera } from "../shared";
 import { SYNC_STATE_KEY, type SyncStateRow } from "../syncState";
-import { CONCURRENCY, SLICE_COUNT, SLICE_INTERVAL_MS, mirrorCameras, selectSlice, sliceIndex, type CameraEntry } from "../cameraSync";
+import { CONCURRENCY, SLICE_COUNT, SLICE_INTERVAL_MS, mirrorCameras, selectSlice, sliceIndex } from "../cameraSync";
+import { publishedCamera } from "./fixtures";
 
 const NOW = Date.parse("2026-09-05T12:00:00.000Z");
 const retry = { sleep: async () => {} };
 
-const camera = (n: number): CameraEntry => ({
-    id: `cam-${n}`, jps_camera_id: String(n), captured_at: null, camera_name: `C${n}`,
-});
+const camera = (n: number) => publishedCamera(String(n), { id: `cam-${n}` });
 
 const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0]);
 
@@ -24,7 +23,7 @@ function stubFrames(behaviour: (id: string) => Response | Error = () => new Resp
     }));
 }
 
-async function putCameras(items: CameraEntry[]) {
+async function putCameras(items: PublishedCamera[]) {
     await env.SNAPSHOT.put(SNAPSHOT_KEYS.cameras, JSON.stringify({ generatedAt: "x", items }));
 }
 const okState: SyncStateRow = { lastAttemptAt: "x", lastStatus: "ok" };
@@ -167,11 +166,11 @@ describe("mirrorCameras", () => {
 
         const inSlice = selectSlice(cameras, NOW).length;
         const items = JSON.parse(await (await env.SNAPSHOT.get(SNAPSHOT_KEYS.cameras))!.text()).items;
-        const mirrored = items.filter((c: CameraEntry) => c.captured_at !== null);
+        const mirrored = items.filter((c: PublishedCamera) => c.captured_at !== null);
         expect(mirrored).toHaveLength(inSlice);
         expect(mirrored[0].captured_at).toBe(new Date(NOW).toISOString());
         // Untouched cameras keep whatever the metadata refresh last published.
-        expect(items.filter((c: CameraEntry) => c.captured_at === null)).toHaveLength(3 - inSlice);
+        expect(items.filter((c: PublishedCamera) => c.captured_at === null)).toHaveLength(3 - inSlice);
     });
 
     it("leaves cameras.json alone when nothing uploaded", async () => {

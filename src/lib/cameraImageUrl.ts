@@ -1,3 +1,5 @@
+import type { PublishedCamera } from "../../convex/lib/snapshotContract";
+
 /** URL of a mirrored CCTV frame on the snapshot host (key: cam/{jpsCameraId}.jpg). */
 export function cameraImageUrl(baseUrl: string, jpsCameraId: string, capturedAt?: string | null): string {
     const base = baseUrl.replace(/\/+$/, "");
@@ -26,11 +28,8 @@ export const NO_FRAME_IMAGE = "/nocctv.png";
 const JPS_FRAME_BASE = "https://infobanjirjps.selangor.gov.my/InfoBanjir.WebAdmin/CCTV_Image";
 const JPS_CAMERA_ID = /^[0-9]{1,10}$/;
 
-export interface CameraFrameSource {
-    jps_camera_id: string;
-    captured_at?: string | null;
-    img_url?: string | null;
-}
+export type CameraFrameSource = Pick<PublishedCamera, "jps_camera_id"> &
+    Partial<Pick<PublishedCamera, "captured_at" | "img_url">>;
 
 export function liveFrameUrl(camera: CameraFrameSource): string | null {
     // One roster entry (camera 247) publishes an empty img_url and has no live frame.

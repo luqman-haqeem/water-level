@@ -1,5 +1,6 @@
 import type { Config, Context } from "https://edge.netlify.com/v1/mod.ts";
-import { buildStationMetaHtml, isCrawler, type StationMetaInput } from "./lib/stationMeta.ts";
+import { buildStationMetaHtml, isCrawler, type StationForMeta } from "./lib/stationMeta.ts";
+import type { SnapshotEnvelope } from "../../convex/lib/snapshotContract.ts";
 
 /**
  * Bots get a tiny HTML page with station-specific Open Graph tags (the SPA shell
@@ -14,12 +15,12 @@ export default async (request: Request, context: Context) => {
     const snapshotBase = (Netlify.env.get("VITE_SNAPSHOT_BASE_URL") ?? "").replace(/\/+$/, "");
     const siteUrl = Netlify.env.get("VITE_SITE_URL") ?? new URL(request.url).origin;
 
-    let station: StationMetaInput | null = null;
+    let station: StationForMeta | null = null;
     if (snapshotBase) {
         try {
             const response = await fetch(`${snapshotBase}/stations.json`);
             if (response.ok) {
-                const body = (await response.json()) as { items: StationMetaInput[] };
+                const body = (await response.json()) as SnapshotEnvelope<StationForMeta[]>;
                 station = body.items.find((s) => s.id === stationId) ?? null;
             }
         } catch (error) {

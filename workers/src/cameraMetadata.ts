@@ -1,6 +1,6 @@
-import { JSON_CACHE_CONTROL, SNAPSHOT_KEYS, fetchWithRetry } from "./shared";
+import { JSON_CACHE_CONTROL, SNAPSHOT_KEYS, serializeEnvelope, fetchWithRetry, type PublishedCamera } from "./shared";
 import { CAMERA_STATION_LINKS } from "./cameraLinks";
-import { readCameras, type CameraEntry } from "./cameraSync";
+import { readCameras } from "./snapshotFiles";
 import type { JpsDistrictSummary, RetryOverrides } from "./jps";
 
 const CCTV_IMAGE_BASE = "https://infobanjirjps.selangor.gov.my/InfoBanjir.WebAdmin/CCTV_Image";
@@ -22,8 +22,8 @@ export async function fetchCameras(
     baseUrl: string,
     districts: JpsDistrictSummary[],
     retry: RetryOverrides = {}
-): Promise<{ cameras: CameraEntry[]; failedDistricts: number }> {
-    const byId = new Map<string, CameraEntry>();
+): Promise<{ cameras: PublishedCamera[]; failedDistricts: number }> {
+    const byId = new Map<string, PublishedCamera>();
     let failedDistricts = 0;
 
     const results = await Promise.all(
@@ -79,11 +79,11 @@ export async function fetchCameras(
  * That timestamp belongs to the mirror, not to this job. Overwriting it with null
  * would tell the UI every frame is of unknown age until the rotation came round again.
  */
-export async function publishCameras(bucket: R2Bucket, cameras: CameraEntry[], generatedAt: string): Promise<void> {
+export async function publishCameras(bucket: R2Bucket, cameras: PublishedCamera[], generatedAt: string): Promise<void> {
     const existing = new Map((await readCameras(bucket)).map((c) => [c.id, c.captured_at]));
     const merged = cameras.map((c) => ({ ...c, captured_at: existing.get(c.id) ?? null }));
 
-    await bucket.put(SNAPSHOT_KEYS.cameras, JSON.stringify({ generatedAt, items: merged }), {
+    await bucket.put(SNAPSHOT_KEYS.cameras, serializeEnvelope(generatedAt, merged), {
         httpMetadata: { contentType: "application/json", cacheControl: JSON_CACHE_CONTROL },
     });
 }

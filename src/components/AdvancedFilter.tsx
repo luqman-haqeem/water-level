@@ -21,9 +21,11 @@ import { useFilter, FilterOptions } from '../lib/FilterContext'
 import { STATUS_ORDER, type StatusCounts } from '@/lib/stationListQuery'
 import { STATUS_DOT_CLASS } from '@/lib/statusStyles'
 import { STATUS_LABEL, type Status } from '../../convex/lib/stationRules'
+import { districtName } from '@/lib/districtName'
+import type { PublishedStation } from '../../convex/lib/snapshotContract'
 
 interface AdvancedFilterProps {
-    stations: { districts: { name: string } }[]
+    stations: Pick<PublishedStation, 'districts'>[]
     /** Stations per Status, from the Station list query. */
     counts: StatusCounts
     /** How many Stations match the current filters. */
@@ -44,7 +46,7 @@ export default function AdvancedFilter({
 
     // Get unique districts
     const availableDistricts = useMemo(() => {
-        const districts = new Set(stations.map(station => station.districts.name))
+        const districts = new Set(stations.map(station => districtName(station)))
         return Array.from(districts).sort()
     }, [stations])
 

@@ -31,8 +31,7 @@ export interface StationThresholds {
  *
  * Treats `0` and negatives as absent. JPS uses `0` for "not configured" and
  * `-9999` as a null sentinel, and a real river threshold is never at or below
- * zero metres. This is the same sentinel-aware treatment `parseCoordinate` in
- * sync/stationUpdater.ts applies to lat/lng, and for the same reason: the old
+ * zero metres. The old
  * `wlth_danger || 0` collapsed "absent" and "zero" into a single value, after
  * which `currentWaterLevel >= dangerLevel` was true for any reading at all.
  */

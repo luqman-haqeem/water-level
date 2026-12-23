@@ -1,4 +1,4 @@
-import type { SnapshotMeta } from "@/lib/snapshotTypes";
+import type { SnapshotMeta } from "../../convex/lib/snapshotContract";
 
 /** Beyond this, meta.json's own attempt time means our pipeline stopped, not JPS. */
 export const SNAPSHOT_STALE_THRESHOLD_MS = 15 * 60 * 1000;

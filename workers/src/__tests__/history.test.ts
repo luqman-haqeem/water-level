@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { buildHistoryFile, historyKey, newHistoryPoints } from "../history";
-import type { Trends } from "../trends";
+import type { Trends } from "../shared";
 
 const RUN = Date.parse("2026-11-19T03:15:07.000Z");
 const pt = (timestamp: number, currentLevel = 1.5, alertLevel = 0) =>

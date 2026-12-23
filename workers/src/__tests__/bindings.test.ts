@@ -8,6 +8,7 @@ import {
     buildMetaFile,
     cameraImageKey,
 } from "../shared";
+import { publishedCamera } from "./fixtures";
 
 /**
  * The bindings are what replace the aws4fetch client and the Convex tables. These
@@ -17,7 +18,7 @@ import {
 describe("R2 snapshot bucket", () => {
     it("serves JSON under the keys and cache headers the frontend expects", async () => {
         const files = buildDataFiles({
-            stations: [{ id: 1 }], cameras: [], trends: {}, generatedAt: "2026-09-02T00:00:00.000Z",
+            stations: [], cameras: [publishedCamera("25")], trends: {}, generatedAt: "2026-09-02T00:00:00.000Z",
         });
         for (const f of files) {
             await env.SNAPSHOT.put(f.key, f.body, {
@@ -25,10 +26,10 @@ describe("R2 snapshot bucket", () => {
             });
         }
 
-        const stations = await env.SNAPSHOT.get(SNAPSHOT_KEYS.stations);
-        expect(stations).not.toBeNull();
-        expect(stations!.httpMetadata?.cacheControl).toBe(JSON_CACHE_CONTROL);
-        expect(JSON.parse(await stations!.text()).items).toEqual([{ id: 1 }]);
+        const cameras = await env.SNAPSHOT.get(SNAPSHOT_KEYS.cameras);
+        expect(cameras).not.toBeNull();
+        expect(cameras!.httpMetadata?.cacheControl).toBe(JSON_CACHE_CONTROL);
+        expect(JSON.parse(await cameras!.text()).items).toEqual([publishedCamera("25")]);
     });
 
     it("stores camera frames as binary under cam/{id}.jpg", async () => {

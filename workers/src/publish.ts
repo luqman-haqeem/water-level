@@ -2,21 +2,18 @@ import {
     JSON_CACHE_CONTROL,
     SNAPSHOT_KEYS,
     buildMetaFile,
+    serializeEnvelope,
     metaFromSyncState,
+    type PublishedStation,
     type SnapshotFile,
+    type Trends,
 } from "./shared";
 import type { SyncStateRow } from "./syncState";
-import type { SnapshotStation } from "./stationMapper";
-import type { Trends } from "./trends";
 
 async function putJson(bucket: R2Bucket, file: SnapshotFile): Promise<void> {
     await bucket.put(file.key, file.body, {
         httpMetadata: { contentType: "application/json", cacheControl: JSON_CACHE_CONTROL },
     });
-}
-
-function envelope(generatedAt: string, items: unknown): string {
-    return JSON.stringify({ generatedAt, items });
 }
 
 /**
@@ -33,15 +30,15 @@ function envelope(generatedAt: string, items: unknown): string {
 export async function publishSnapshot(
     bucket: R2Bucket,
     input: {
-        stations: SnapshotStation[];
+        stations: PublishedStation[];
         trends: Trends;
         state: SyncStateRow | null;
         attemptedAt: string;
         generatedAt: string;
     }
 ): Promise<void> {
-    await putJson(bucket, { key: SNAPSHOT_KEYS.trends, body: envelope(input.generatedAt, input.trends) });
-    await putJson(bucket, { key: SNAPSHOT_KEYS.stations, body: envelope(input.generatedAt, input.stations) });
+    await putJson(bucket, { key: SNAPSHOT_KEYS.trends, body: serializeEnvelope(input.generatedAt, input.trends) });
+    await putJson(bucket, { key: SNAPSHOT_KEYS.stations, body: serializeEnvelope(input.generatedAt, input.stations) });
     await publishMeta(bucket, input.state, input.attemptedAt);
 }
 

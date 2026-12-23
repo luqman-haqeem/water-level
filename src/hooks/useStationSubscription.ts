@@ -23,7 +23,7 @@ interface UseStationSubscriptionReturn {
  * or a browser whose permission was later revoked, would show "Alerts On" for
  * alerts that can never arrive (#78).
  *
- * @param stationId - The station's Convex document ID
+ * @param stationId - The station's JPS id
  * @param stationName - Human-readable station name, stored alongside ID for display
  * @param district - District name, recorded on the `station_watched` event
  */

@@ -2,6 +2,7 @@
 // they run under Vitest too.
 
 import { STATUS_LABEL, evaluateStation } from "../../../convex/lib/stationRules.ts";
+import type { PublishedStation } from "../../../convex/lib/snapshotContract.ts";
 
 export const CRAWLER_UA =
     /facebookexternalhit|facebot|twitterbot|whatsapp|telegrambot|linkedinbot|slackbot|discordbot|googlebot|bingbot|pinterestbot|skypeuripreview|applebot/i;
@@ -10,13 +11,10 @@ export function isCrawler(userAgent: string | null): boolean {
     return !!userAgent && CRAWLER_UA.test(userAgent);
 }
 
-export interface StationMetaInput {
-    id: string;
-    station_name?: string;
-    districts?: { name: string };
-    current_levels?: { current_level: number; alert_level: string; updated_at?: string } | null;
-    station_status: boolean;
-}
+export type StationForMeta = Pick<
+    PublishedStation,
+    "id" | "station_name" | "districts" | "current_levels" | "station_status"
+>;
 
 export function escapeHtml(text: string): string {
     return text
@@ -31,18 +29,18 @@ export function escapeHtml(text: string): string {
  * One-line summary for link previews. The label is the shown Status (#114), so a
  * Stale or Offline Station's preview says "No data" rather than its last Status.
  */
-export function describeStation(station: StationMetaInput, now: number): string {
+export function describeStation(station: StationForMeta, now: number): string {
     const district = station.districts?.name ? ` · ${station.districts.name} district` : "";
     const levels = station.current_levels;
     if (!levels) return `No recent reading${district}`;
-    const label = STATUS_LABEL[evaluateStation({ ...station, current_levels: levels }, now).status];
+    const label = STATUS_LABEL[evaluateStation(station, now).status];
     return `Current water level: ${levels.current_level.toFixed(2)} m · ${label}${district}`;
 }
 
 export function buildStationMetaHtml(input: {
     siteUrl: string;
     stationId: string;
-    station: StationMetaInput | null;
+    station: StationForMeta | null;
     now: number;
 }): string {
     const siteUrl = input.siteUrl.replace(/\/+$/, "");

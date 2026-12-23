@@ -5,11 +5,7 @@ require('dotenv').config({ path: '.env.local' });
 // Those mutations (sync.stationUpdater.createStation / createDistrict /
 // getAllDistricts and sync.cameraUpdater.createCamera) were removed in #68 —
 // they allowed unauthenticated overwrites of station and camera records.
-// Data syncing is now handled by the Convex cron job (sync.waterLevelUpdater.updateWaterLevels)
-// which runs every 15 minutes in production using internal (protected) mutations.
-//
-// To manually trigger a sync, use:
-//   npx convex run sync.waterLevelUpdater.updateWaterLevels
+// Data syncing is now handled by the `wl-sync` Cloudflare Worker (see workers/).
 //
 // The 'summary' and 'file' commands still work for local inspection (read-only).
 // The 'all' command (Convex write) is no longer functional.
@@ -167,10 +163,8 @@ class WaterLevelScraper {
 
     async saveToConvex(data) {
         console.error('❌ DEPRECATED: Public Convex mutations have been removed for security.');
-        console.error('   Data syncing is now handled by the Convex cron job.');
-        console.error('   To manually trigger a sync, use:');
-        console.error('     npx convex run sync.waterLevelUpdater.updateWaterLevels');
-        throw new Error('Public mutations removed. Use Convex action instead.');
+        console.error('   Data syncing is now handled by the wl-sync Cloudflare Worker.');
+        throw new Error('Public mutations removed.');
     }
 
     async saveToFile(data, filename = null) {

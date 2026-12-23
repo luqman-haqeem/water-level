@@ -1,3 +1,12 @@
+import type {
+    PublishedCamera,
+    PublishedStation,
+    SnapshotEnvelope,
+    SnapshotMeta,
+    SyncStatus,
+    Trends,
+} from "../lib/snapshotContract";
+
 export const SNAPSHOT_KEYS = {
     stations: "stations.json",
     cameras: "cameras.json",
@@ -26,7 +35,7 @@ const CAMERA_ID_PATTERN = /^[0-9]{1,10}$/;
  * `jpsCameraId` originates from the JPS upstream response, so this is not
  * directly attacker-reachable today; it is a guard against a hostile or
  * malformed upstream being able to corrupt our published data. Throwing here is
- * safe: `syncCameraImages` runs each camera inside a try/catch, so one bad id is
+ * safe: `mirrorCameras` runs each camera inside a try/catch, so one bad id is
  * logged and skipped rather than failing the whole run.
  */
 export function cameraImageKey(jpsCameraId: string): string {
@@ -34,28 +43,6 @@ export function cameraImageKey(jpsCameraId: string): string {
         throw new Error(`Refusing unsafe camera id for R2 key: ${JSON.stringify(jpsCameraId)}`);
     }
     return `cam/${jpsCameraId}.jpg`;
-}
-
-export type SyncStatus = "ok" | "upstream_error";
-
-export interface SnapshotMeta {
-    syncedAt: string | null;
-    attemptedAt: string;
-    jpsLastUpdate: string | null;
-    status: SyncStatus;
-    failingSince?: string;
-    error?: string;
-    /**
-     * Set only by the Convex standby. The Worker and the Convex pipeline build meta.json
-     * from scratch, so their next write drops it — its presence means no primary has
-     * published since the standby took over.
-     */
-    publisher?: "standby";
-}
-
-export interface SnapshotEnvelope<T> {
-    generatedAt: string;
-    items: T;
 }
 
 export interface SnapshotFile {
@@ -72,22 +59,22 @@ export interface SyncStateLike {
     lastError?: string;
 }
 
-function envelope<T>(generatedAt: string, items: T): string {
+export function serializeEnvelope<T>(generatedAt: string, items: T): string {
     const body: SnapshotEnvelope<T> = { generatedAt, items };
     return JSON.stringify(body);
 }
 
 /** Data files in upload order: trends, cameras, stations (meta is uploaded last, separately). */
 export function buildDataFiles(input: {
-    stations: unknown[];
-    cameras: unknown[];
-    trends: Record<string, unknown[]>;
+    stations: PublishedStation[];
+    cameras: PublishedCamera[];
+    trends: Trends;
     generatedAt: string;
 }): SnapshotFile[] {
     return [
-        { key: SNAPSHOT_KEYS.trends, body: envelope(input.generatedAt, input.trends) },
-        { key: SNAPSHOT_KEYS.cameras, body: envelope(input.generatedAt, input.cameras) },
-        { key: SNAPSHOT_KEYS.stations, body: envelope(input.generatedAt, input.stations) },
+        { key: SNAPSHOT_KEYS.trends, body: serializeEnvelope(input.generatedAt, input.trends) },
+        { key: SNAPSHOT_KEYS.cameras, body: serializeEnvelope(input.generatedAt, input.cameras) },
+        { key: SNAPSHOT_KEYS.stations, body: serializeEnvelope(input.generatedAt, input.stations) },
     ];
 }
 
