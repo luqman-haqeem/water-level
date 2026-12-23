@@ -1,0 +1,79 @@
+name: Deploy Workers
+
+# Deploys the Primary (wl-sync) and the camera mirror (wl-cameras) on every push to
+# main that can change what they run. Until this existed they were deployed by hand,
+# so a merge could update the Standby (deploy-convex.yml) and leave the Primary on old
+# code: both publishers must run the same Publish Cycle (#115).
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'workers/**'
+      # The Worker bundles these shared modules (workers/src/shared.ts), so a change
+      # here changes the deployed Worker even when workers/ is untouched.
+      - 'convex/lib/**'
+      - 'convex/sync/**'
+      - 'package-lock.json'
+      - '.github/workflows/deploy-workers.yml'
+  workflow_dispatch:
+
+# One deploy at a time; a newer push waits rather than racing an older one.
+concurrency:
+  group: deploy-workers
+  cancel-in-progress: false
+
+jobs:
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+      - run: npm ci
+      - name: Type check workers
+        run: npm run typecheck:workers
+      # Includes the golden test that pins the published Snapshot byte for byte.
+      - name: Run tests
+        run: npm run test
+
+  deploy:
+    name: Deploy ${{ matrix.worker }}
+    needs: test
+    runs-on: ubuntu-latest
+    strategy:
+      # A failed camera deploy must not stop the water level one, or the reverse.
+      fail-fast: false
+      matrix:
+        include:
+          - worker: wl-sync
+            config: workers/wrangler.toml
+          - worker: wl-cameras
+            config: workers/wrangler.cameras.toml
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+      - run: npm ci
+
+      - name: Verify Cloudflare credentials are configured
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::error::Set the CLOUDFLARE_API_TOKEN secret and the CLOUDFLARE_ACCOUNT_ID variable. Run scripts/setup-worker-deploy.sh, or see workers/README.md (Deploying)."
+            exit 1
+          fi
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+
+      # Production only: the top-level config. Secrets (OneSignal) live on the Worker
+      # and survive deploys.
+      - name: Deploy
+        run: npx wrangler deploy --config ${{ matrix.config }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
