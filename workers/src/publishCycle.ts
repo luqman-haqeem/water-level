@@ -1,0 +1,287 @@
+import {
+    JSON_CACHE_CONTROL,
+    SNAPSHOT_KEYS,
+    buildMetaFile,
+    computeJpsFingerprint,
+    fingerprintToRecord,
+    latestJpsUpdate,
+    metaFromSyncState,
+    serializeEnvelope,
+    type SnapshotMeta,
+} from "./shared";
+import { computeOverallStatus, fetchAllDistricts, fetchSummary, type RetryOverrides } from "./jps";
+import { buildStations } from "./stationMapper";
+import { SYNC_STATE_KEY, nextSyncState, readSyncState, writeSyncState, type RecordArgs, type SyncStateRow } from "./syncState";
+import { appendTrends, readTrends } from "./trends";
+import { coordinatesFromStations, fetchCoordinates, mergeCoordinates, readPublishedStations } from "./coordinates";
+import { mergeStations, reusedStations, shouldFetchCoordinates } from "./districtPlan";
+import { readCameras, type SnapshotReader } from "./snapshotFiles";
+import { indexCamerasByStation } from "./stationCameras";
+import { notifyDangerStations } from "./notify";
+import { HISTORY_CACHE_CONTROL, buildHistoryFile } from "./history";
+import type { FetchLike, SnapshotStore, StateStore } from "./ports";
+
+/**
+ * The Publish Cycle (#115): one attempt by a publisher to fetch JPS data and publish the
+ * Snapshot, ending with its meta and then any Notifications.
+ *
+ * Both publishers run this, the Worker (Primary) and the Convex Standby, so a fix lands
+ * in both at once. They differ only in how they bind the ports and in
+ * `config.publisher`; whether the Standby should run at all is its adapter's business
+ * (`decideStandby`), not the cycle's.
+ *
+ * Order: summary → change detection → Districts (a failed District keeps its last
+ * published Stations) → coordinates (at most daily) → Trends → data files → state →
+ * `meta.json` → Notifications → History.
+ *
+ * Storage failures never throw out of the cycle. They are logged and listed in
+ * `writeFailures`, by these rules:
+ *
+ * - A data file write fails: stop there. No state, no meta, no Notifications, no
+ *   History. meta.json keeps describing the last complete Snapshot, the fingerprint is
+ *   not recorded, so the next cycle redoes the work, and an alert never points at data
+ *   the app cannot load.
+ * - The state cannot be read: publish anyway as if there were no previous state, but
+ *   send no Notifications. Without the cooldowns every cycle would re-send (ADR-0003).
+ * - meta, state or History writes fail: carry on. The data is already safe.
+ */
+
+export interface CycleConfig {
+    jpsBaseUrl: string;
+    siteUrl: string;
+    /** Absent when OneSignal is not configured: Notifications are skipped with a warning. */
+    oneSignal?: { appId: string; restApiKey: string };
+    /** Only the Standby marks meta.json; the Primary leaves the field out. */
+    publisher: "primary" | "standby";
+}
+
+export interface CyclePorts {
+    snapshot: SnapshotStore;
+    state: StateStore;
+    /** Used for JPS and OneSignal alike. */
+    fetch: FetchLike;
+    config: CycleConfig;
+    /** Injectable clock, so tests can pin `generatedAt` and the trend window. */
+    now?: () => number;
+    /** Retry overrides; tests use them to skip the 5 s backoff. */
+    retry?: RetryOverrides;
+}
+
+/**
+ * - `published`: new data files were built (see `writeFailures` for whether they landed).
+ * - `unchanged`: JPS has nothing new since the last recorded fingerprint; only meta.
+ * - `upstream_error`: the summary failed or every District did; only meta.
+ */
+export type CycleOutcome = "published" | "unchanged" | "upstream_error";
+
+export interface CycleResult {
+    outcome: CycleOutcome;
+    attemptedAt: string;
+    stationsCount: number;
+    /** DANGER / WARNING / ALERT / NORMAL across the summary; null without one. */
+    overallStatus: string | null;
+    /** Names of the Districts whose fetch failed this cycle. */
+    failedDistricts: string[];
+    notifications: { sent: number; skipped: number };
+    /** Keys (Snapshot objects or the sync-state key) that could not be written. */
+    writeFailures: string[];
+    error?: string;
+}
+
+const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+export async function runPublishCycle(ports: CyclePorts): Promise<CycleResult> {
+    const { snapshot, state, config } = ports;
+    const now = ports.now ?? Date.now;
+    const retry: RetryOverrides = { ...ports.retry, fetchImpl: ports.fetch };
+    const attemptedAt = new Date(now()).toISOString();
+    const reader: SnapshotReader = {
+        async get(key) {
+            const body = await snapshot.get(key);
+            return body === null ? null : { text: async () => body };
+        },
+    };
+
+    const writeFailures: string[] = [];
+    const result = (fields: Partial<CycleResult> & Pick<CycleResult, "outcome">): CycleResult => ({
+        attemptedAt,
+        stationsCount: 0,
+        overallStatus: null,
+        failedDistricts: [],
+        notifications: { sent: 0, skipped: 0 },
+        writeFailures,
+        ...fields,
+    });
+
+    /** Writes one Snapshot object; false (logged, recorded) when it fails. */
+    async function put(key: string, body: string, cacheControl = JSON_CACHE_CONTROL): Promise<boolean> {
+        try {
+            await snapshot.put(key, body, { contentType: "application/json", cacheControl });
+            return true;
+        } catch (error) {
+            console.error(`Snapshot write failed for ${key}: ${message(error)}`);
+            writeFailures.push(key);
+            return false;
+        }
+    }
+
+    // Read state before the data, so a concurrent publish cannot make `meta.json`
+    // describe a snapshot this cycle has not written yet.
+    let previous: SyncStateRow | null = null;
+    let stateReadable = true;
+    try {
+        previous = await readSyncState(state);
+    } catch (error) {
+        stateReadable = false;
+        console.error(
+            `Sync state unreadable; publishing as if there were none, without Notifications: ${message(error)}`
+        );
+    }
+
+    async function record(args: RecordArgs): Promise<SyncStateRow> {
+        const next = nextSyncState(previous, args);
+        try {
+            await writeSyncState(state, next);
+        } catch (error) {
+            console.error(`Sync state write failed: ${message(error)}`);
+            writeFailures.push(SYNC_STATE_KEY);
+        }
+        return next;
+    }
+
+    async function publishMeta(row: SyncStateRow): Promise<void> {
+        const meta: SnapshotMeta = metaFromSyncState(row, attemptedAt);
+        if (config.publisher === "standby") meta.publisher = "standby";
+        const file = buildMetaFile(meta);
+        await put(file.key, file.body);
+    }
+
+    /** Records the outage and writes only meta.json; the last good data stays. */
+    async function upstreamError(error: string, fields: Partial<CycleResult> = {}): Promise<CycleResult> {
+        await publishMeta(await record({ attemptedAt, status: "upstream_error", error }));
+        return result({ outcome: "upstream_error", error, ...fields });
+    }
+
+    // 1. Summary — the only fetch whose failure aborts the cycle by itself.
+    let summary;
+    try {
+        summary = await fetchSummary(config.jpsBaseUrl, retry);
+    } catch (error) {
+        console.error(`JPS summary fetch failed: ${message(error)}`);
+        return upstreamError(message(error));
+    }
+
+    // 2. Change detection. JPS updates irregularly — every 15 min nominally, but
+    // hours apart under load — so most cycles find nothing new and must not rewrite.
+    const stamps = summary.map((d) => ({ districtId: d.districtId, allLastUpdated: d.allLastUpdated }));
+    const fingerprint = computeJpsFingerprint(stamps);
+    const jpsLastUpdate = latestJpsUpdate(stamps) ?? undefined;
+    const overallStatus = computeOverallStatus(summary);
+
+    if (previous && previous.lastJpsFingerprint === fingerprint) {
+        await publishMeta(await record({ attemptedAt, status: "ok", fingerprint, jpsLastUpdate }));
+        return result({ outcome: "unchanged", overallStatus });
+    }
+
+    // 3. Every district, plus the coordinate index at most daily (districtPlan.ts).
+    // stations.json serves both the coordinate fallback and a failed district's last
+    // good stations.
+    const published = await readPublishedStations(reader);
+    const wantCoordinates = shouldFetchCoordinates(previous, published, now());
+
+    // The coordinate index fails independently of the readings, so it must not be able
+    // to take the cycle down.
+    const [districts, coordinates] = await Promise.all([
+        fetchAllDistricts(config.jpsBaseUrl, summary, retry),
+        wantCoordinates
+            ? fetchCoordinates(config.jpsBaseUrl, retry).catch((error) => {
+                  console.warn(`Station index fetch failed, reusing published coordinates: ${error}`);
+                  return null;
+              })
+            : Promise.resolve(null),
+    ]);
+    const failed = districts.filter((d) => d.error);
+    const failedDistricts = failed.map((d) => d.districtName);
+
+    // Every district failed: JPS answered the summary but served nothing else. That is
+    // an upstream outage, not a successful sync — publishing here would at best repeat
+    // the last snapshot and at worst (nothing to fall back on) blank the app.
+    if (summary.length > 0 && failed.length === summary.length) {
+        const error = `All ${summary.length} district fetches failed`;
+        console.error(error);
+        return upstreamError(error, { overallStatus, failedDistricts });
+    }
+    if (failed.length > 0) {
+        console.warn(
+            `${failed.length} district fetch(es) failed; keeping their last Stations, fingerprint withheld so the next cycle retries`
+        );
+    }
+
+    // Read-only: cameras.json belongs to the mirror. Stations carry a copy of the camera
+    // that watches them, which is what drives the card badge, the "has a camera" filter
+    // and the detail page's camera view.
+    const stationCameras = indexCamerasByStation(await readCameras(reader));
+    const mergedCoordinates = mergeCoordinates(coordinatesFromStations(published), coordinates ?? {});
+    const stations = mergeStations(
+        buildStations(districts, mergedCoordinates, stationCameras),
+        // A district whose fetch failed keeps its last published stations rather than
+        // vanishing from the app for a cycle; the fingerprint is withheld, so the next
+        // cycle retries it. A flaky JPS connection once dropped whole districts (44 of
+        // 152 stations on 2026-11-19).
+        reusedStations(
+            published ?? [],
+            summary.filter((d) => failed.some((f) => f.districtId === d.districtId)),
+            mergedCoordinates,
+            stationCameras
+        )
+    );
+    const previousTrends = await readTrends(reader);
+    const trends = appendTrends(previousTrends, stations, now());
+    const done = result({ outcome: "published", stationsCount: stations.length, overallStatus, failedDistricts });
+
+    // 4. Data files, then state, then meta. cameras.json is not written: the camera
+    // mirror owns it, and an empty one from here would blank every camera in the app.
+    for (const [key, items] of [
+        [SNAPSHOT_KEYS.trends, trends],
+        [SNAPSHOT_KEYS.stations, stations],
+    ] as const) {
+        if (!(await put(key, serializeEnvelope(attemptedAt, items)))) return done;
+    }
+
+    // When some districts failed the fingerprint is withheld, so the next cycle
+    // re-fetches instead of treating a partial sync as complete.
+    const row = await record({
+        attemptedAt,
+        status: "ok",
+        fingerprint: fingerprintToRecord(fingerprint, failed.length),
+        jpsLastUpdate,
+        syncedAt: attemptedAt,
+        coordinatesFetchedAt: coordinates ? attemptedAt : undefined,
+    });
+    // meta.json last: it is what the app trusts to judge freshness, so it must never
+    // describe data that has not been published.
+    await publishMeta(row);
+
+    // 5. After publishing, never before: an alert that points at data the app cannot yet
+    // load is worse than one that arrives five seconds later.
+    if (stateReadable) {
+        done.notifications = await notifyDangerStations(stations, {
+            state,
+            fetch: ports.fetch,
+            oneSignal: config.oneSignal,
+            siteUrl: config.siteUrl,
+            now,
+        });
+    } else {
+        console.error("Danger Notifications skipped: cooldowns unreadable");
+        done.notifications = { sent: 0, skipped: stations.length };
+    }
+
+    // 6. Long-term history (#80), last: the least time-sensitive write. Keyed by the
+    // cycle's start, not the write time: the write lands after ~50 s of JPS I/O, and the
+    // key should name the cycle that produced it.
+    const history = buildHistoryFile(previousTrends, trends, Date.parse(attemptedAt));
+    if (history) await put(history.key, history.body, HISTORY_CACHE_CONTROL);
+
+    return done;
+}

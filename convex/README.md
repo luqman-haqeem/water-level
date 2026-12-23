@@ -10,7 +10,9 @@ Two things live here:
   in `lib/snapshotContract.ts`, and the Station rules in `lib/stationRules.ts`.
 
 The Standby needs `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` and
-`R2_BUCKET` set in the Convex dashboard.
+`R2_BUCKET` set in the Convex dashboard, plus the KV and OneSignal vars listed in
+`docs/standby-env.md`. It runs the same Publish Cycle as the Worker
+(`workers/src/publishCycle.ts`).
 
 Pushes to `main` that touch `convex/` deploy through GitHub Actions. To check the schema
 and regenerate `_generated/` without an account:

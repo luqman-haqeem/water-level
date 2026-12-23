@@ -13,5 +13,7 @@ export default defineConfig({
     test: {
         name: "workers",
         include: ["src/**/*.test.ts"],
+        // `*.node.test.ts` run in plain Node (root vitest.config.ts), not workerd.
+        exclude: ["src/**/*.node.test.ts"],
     },
 });

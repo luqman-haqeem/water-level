@@ -2,52 +2,37 @@
 
 import { internalAction } from "../_generated/server";
 import { createR2Client, r2ConfigFromEnv, type R2Client } from "../lib/r2";
-import {
-    JSON_CACHE_CONTROL,
-    SNAPSHOT_KEYS,
-    buildDataFiles,
-    buildMetaFile,
-} from "../sync/snapshotBuilder";
-import type { SnapshotMeta } from "../lib/snapshotContract";
-import { latestJpsUpdate } from "../sync/changeDetection";
+import { createKvClient, kvConfigFromEnv } from "../lib/kv";
+import { SNAPSHOT_KEYS } from "../sync/snapshotBuilder";
 import { decideStandby, type StandbyReason } from "./decide";
-import {
-    computeOverallStatus,
-    fetchAllDistricts,
-    fetchSummary,
-    type RetryOverrides,
-} from "../../workers/src/jps";
-import { buildStations } from "../../workers/src/stationMapper";
-import {
-    fetchCoordinates,
-    mergeCoordinates,
-    readPublishedCoordinates,
-} from "../../workers/src/coordinates";
-import { readCameras, type SnapshotReader } from "../../workers/src/snapshotFiles";
-import { indexCamerasByStation } from "../../workers/src/stationCameras";
-import { appendTrends, readTrends } from "../../workers/src/trends";
-import { HISTORY_CACHE_CONTROL, buildHistoryFile } from "../../workers/src/history";
+import { runPublishCycle, type CycleConfig, type CycleResult } from "../../workers/src/publishCycle";
+import type { FetchLike, SnapshotStore, StateStore } from "../../workers/src/ports";
+import type { RetryOverrides } from "../../workers/src/jps";
 
-const JSON_PUT = { contentType: "application/json", cacheControl: JSON_CACHE_CONTROL };
+const DEFAULT_JPS_BASE_URL = "https://infobanjirjps.selangor.gov.my/JPSAPI/api";
 
-const jpsBaseUrl = () =>
-    process.env.JPS_BASE_URL ?? "https://infobanjirjps.selangor.gov.my/JPSAPI/api";
-
+/** The gate's reason, plus the cycle's result when the gate let it run. */
 export interface StandbyResult {
-    published: boolean;
-    reason: StandbyReason | "r2-unreachable" | "upstream-error";
+    reason: StandbyReason | "r2-unreachable";
     ageMs?: number;
-    stationsCount?: number;
-    failedDistricts?: number;
+    cycle?: CycleResult;
 }
 
-/** Adapts the R2 client to the structural reader the shared modules expect. */
-function readerFor(r2: R2Client): SnapshotReader {
+export interface StandbyPorts {
+    r2: R2Client;
+    /** The Primary's KV namespace over the REST API (ADR-0003). */
+    state: StateStore;
+    fetch: FetchLike;
+    config: Omit<CycleConfig, "publisher">;
+    now?: () => number;
+    retry?: RetryOverrides;
+}
+
+/** The S3 client as the cycle's Snapshot store. */
+function snapshotFor(r2: R2Client): SnapshotStore {
     return {
-        async get(key: string) {
-            const body = await r2.getObject(key);
-            return body === null ? null : { text: async () => body };
-        },
+        get: (key) => r2.getObject(key),
+        put: (key, body, options) => r2.putObject(key, body, options),
     };
 }
 
@@ -60,155 +45,84 @@ function readerFor(r2: R2Client): SnapshotReader {
  * this is a second writer rather than a second read path, and the app needs no
  * knowledge of it: same bucket, same keys, same bytes.
  *
- * Deliberately simpler than `workers/src/sync.ts`, which optimises steady state by
- * short-circuiting on an unchanged JPS fingerprint. That optimisation is pointless here
- * — this only runs when the snapshot is already 45 minutes stale, so there is always
- * something worth publishing. The contract-critical code (`buildStations`,
- * `appendTrends`, `buildDataFiles`) is shared with the Worker, which is what keeps the
- * two outputs identical; only the orchestration differs, and it differs on purpose.
+ * Only the gate is the Standby's own. Everything after it is the Primary's Publish
+ * Cycle (`workers/src/publishCycle.ts`) over the same KV state, so a failed District
+ * keeps its Stations, meta.json reports upstream errors, and Danger Notifications keep
+ * going out with the shared cooldown while the Worker is down (#115).
  *
  * Never mirrors camera frames. One mirroring run moves 11.4 MB, more than half a
  * month's standby egress budget in a single invocation, and camera JPEGs were 97% of
  * the 34 GB/month that motivated moving off Convex in the first place. Frames freeze
  * during a blackout by design; the frontend serves live JPS images instead.
  */
-export interface StandbyDeps {
-    /** Injectable clock, so tests can pin `generatedAt` and the trend window. */
-    now?: () => number;
-    baseUrl?: string;
-    /** Retry overrides; tests inject a no-op sleep to skip the 5 s backoff. */
-    retry?: RetryOverrides;
-}
-
-/**
- * The standby run, with its I/O passed in.
- *
- * Split from the action so the publishing path can be exercised against a fake bucket:
- * the R2 credentials in production are scoped to the real buckets, so there is no
- * scratch bucket to rehearse against, and this is the only branch that matters most.
- */
-export async function runStandbyPublish(
-    r2: R2Client,
-    deps: StandbyDeps = {}
-): Promise<StandbyResult> {
-    const now = (deps.now ?? Date.now)();
-    const baseUrl = deps.baseUrl ?? jpsBaseUrl();
-    const retry = deps.retry ?? {};
+export async function runStandbyPublish(ports: StandbyPorts): Promise<StandbyResult> {
+    const now = ports.now ?? Date.now;
 
     let metaRaw: string | null;
     try {
-        metaRaw = await r2.getObject(SNAPSHOT_KEYS.meta);
+        metaRaw = await ports.r2.getObject(SNAPSHOT_KEYS.meta);
     } catch (error) {
         // If R2 cannot be read it almost certainly cannot be written either, so
         // there is nothing useful to attempt this cycle.
         console.warn(`standby: R2 unreachable, skipping: ${String(error)}`);
-        return { published: false, reason: "r2-unreachable" };
+        return { reason: "r2-unreachable" };
     }
 
-    const decision = decideStandby(metaRaw, now);
-    if (!decision.publish) {
-        return { published: false, reason: decision.reason, ageMs: decision.ageMs };
-    }
+    const decision = decideStandby(metaRaw, now());
+    if (!decision.publish) return { reason: decision.reason, ageMs: decision.ageMs };
     console.log(
         `standby: taking over (${decision.reason}` +
             `${decision.ageMs === undefined ? "" : `, snapshot ${Math.round(decision.ageMs / 60000)} min old`})`
     );
 
-    const attemptedAt = new Date(now).toISOString();
-    const reader = readerFor(r2);
-
-    // The summary is the only fetch whose failure aborts the run: without it there
-    // are no districts to walk, and publishing a partial snapshot would be worse
-    // than leaving the stale one in place with its honest timestamp.
-    let summary;
-    try {
-        summary = await fetchSummary(baseUrl, retry);
-    } catch (error) {
-        console.error(`standby: JPS summary fetch failed: ${String(error)}`);
-        return { published: false, reason: "upstream-error" };
-    }
-
-    const districts = await fetchAllDistricts(baseUrl, summary, retry);
-    const failedDistricts = districts.filter((d) => d.error).length;
-
-    // JPS answered the summary but served no district: an upstream outage, not a
-    // successful sync of zero stations. Publishing here would blank the app, which
-    // is strictly worse than leaving the stale snapshot with its honest timestamp.
-    if (summary.length > 0 && failedDistricts === summary.length) {
-        console.error(`standby: all ${summary.length} district fetches failed, not publishing`);
-        return { published: false, reason: "upstream-error", failedDistricts };
-    }
-    if (failedDistricts > 0) {
-        console.warn(`standby: ${failedDistricts} district fetch(es) failed, publishing the rest`);
-    }
-
-    // Coordinates come from a separate endpoint that fails often; falling back to the
-    // ones already published keeps map pins put instead of blanking them.
-    let fresh = {};
-    try {
-        fresh = await fetchCoordinates(baseUrl, retry);
-    } catch (error) {
-        console.warn(`standby: coordinate fetch failed, reusing published pins: ${String(error)}`);
-    }
-    const coordinates = mergeCoordinates(await readPublishedCoordinates(reader), fresh);
-
-    // Read-only. cameras.json belongs to the mirror Worker and is not republished
-    // here — stations only carry a copy of which camera watches them.
-    const stationCameras = indexCamerasByStation(await readCameras(reader));
-    const stations = buildStations(districts, coordinates, stationCameras);
-    const previousTrends = await readTrends(reader);
-    const trends = appendTrends(previousTrends, stations, now);
-
-    // cameras.json is filtered out: republishing an unchanged 24 KB roster every
-    // cycle would add a quarter to the egress for no gain.
-    const files = buildDataFiles({ stations, cameras: [], trends, generatedAt: attemptedAt })
-        .filter((file) => file.key !== SNAPSHOT_KEYS.cameras);
-    for (const file of files) {
-        await r2.putObject(file.key, file.body, JSON_PUT);
-    }
-
-    // meta.json last, so it can never advertise data that is not yet beside it.
-    const meta: SnapshotMeta = {
-        syncedAt: attemptedAt,
-        attemptedAt,
-        jpsLastUpdate:
-            latestJpsUpdate(
-                summary.map((d) => ({ districtId: d.districtId, allLastUpdated: d.allLastUpdated }))
-            ) ?? null,
-        status: "ok",
-        publisher: "standby",
-    };
-    const metaFile = buildMetaFile(meta);
-    await r2.putObject(metaFile.key, metaFile.body, JSON_PUT);
-
-    // Long-term history (#80). Written here too, or a Worker blackout would leave a
-    // permanent hole in it. Last and non-fatal, as in the Worker sync.
-    try {
-        const history = buildHistoryFile(previousTrends, trends, now);
-        if (history) {
-            await r2.putObject(history.key, history.body, {
-                contentType: "application/json",
-                cacheControl: HISTORY_CACHE_CONTROL,
-            });
-        }
-    } catch (error) {
-        console.error(`standby: history write failed: ${String(error)}`);
-    }
-
+    const cycle = await runPublishCycle({
+        snapshot: snapshotFor(ports.r2),
+        state: ports.state,
+        fetch: ports.fetch,
+        config: { ...ports.config, publisher: "standby" },
+        now,
+        retry: ports.retry,
+    });
     console.log(
-        `standby: published ${stations.length} stations, overall ${computeOverallStatus(summary)}`
+        `standby: outcome=${cycle.outcome} stations=${cycle.stationsCount} ` +
+            `status=${cycle.overallStatus ?? "UNKNOWN"} failedDistricts=${cycle.failedDistricts.length} ` +
+            `notified=${cycle.notifications.sent} skipped=${cycle.notifications.skipped}` +
+            `${cycle.writeFailures.length ? ` writeFailures=${cycle.writeFailures.join(",")}` : ""}` +
+            `${cycle.error ? ` error=${cycle.error}` : ""}`
     );
+    return { reason: decision.reason, ageMs: decision.ageMs, cycle };
+}
+
+/** A state store for a deployment without the KV env vars: every call throws. */
+function unconfiguredState(missing: string[]): StateStore {
+    const fail = async (): Promise<never> => {
+        throw new Error(`Standby KV not configured; missing ${missing.join(", ")}`);
+    };
+    return { get: fail, put: fail };
+}
+
+/**
+ * The Standby's ports from the Convex env (see docs/standby-env.md).
+ *
+ * Missing KV vars do not stop the Standby: the cycle treats an unreadable state as
+ * "no previous state", so it still publishes, only without Notifications.
+ */
+export function standbyPortsFromEnv(env: Record<string, string | undefined>): StandbyPorts {
+    const kv = kvConfigFromEnv(env);
+    const { ONESIGNAL_APP_ID: appId, ONESIGNAL_REST_API_KEY: restApiKey } = env;
     return {
-        published: true,
-        reason: decision.reason,
-        ageMs: decision.ageMs,
-        stationsCount: stations.length,
-        failedDistricts,
+        r2: createR2Client(r2ConfigFromEnv(env)),
+        state: kv.config ? createKvClient(kv.config) : unconfiguredState(kv.missing),
+        fetch: (input, init) => fetch(input, init),
+        config: {
+            jpsBaseUrl: env.JPS_BASE_URL ?? DEFAULT_JPS_BASE_URL,
+            siteUrl: env.SITE_URL ?? "",
+            oneSignal: appId && restApiKey ? { appId, restApiKey } : undefined,
+        },
     };
 }
 
 export const publishIfWorkerIsDown = internalAction({
     args: {},
-    handler: async (): Promise<StandbyResult> =>
-        runStandbyPublish(createR2Client(r2ConfigFromEnv(process.env))),
+    handler: async (): Promise<StandbyResult> => runStandbyPublish(standbyPortsFromEnv(process.env)),
 });

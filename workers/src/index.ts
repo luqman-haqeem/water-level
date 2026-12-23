@@ -47,9 +47,11 @@ export default {
         const result = await runSync(env);
         // eslint-disable-next-line no-console -- `wrangler tail` is a scheduled Worker's only output
         console.log(
-            `wl-sync: success=${result.success} changed=${result.changed} ` +
-                `districts=${result.districtsCount} stations=${result.stationsCount} ` +
-                `status=${result.overallStatus}${result.error ? ` error=${result.error}` : ""}`
+            `wl-sync: outcome=${result.outcome} stations=${result.stationsCount} ` +
+                `status=${result.overallStatus ?? "UNKNOWN"} failedDistricts=${result.failedDistricts.length} ` +
+                `notified=${result.notifications.sent} skipped=${result.notifications.skipped}` +
+                `${result.writeFailures.length ? ` writeFailures=${result.writeFailures.join(",")}` : ""}` +
+                `${result.error ? ` error=${result.error}` : ""}`
         );
     },
 };

@@ -1,6 +1,8 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { env } from "cloudflare:test";
-import { buildNotificationPayload, notifyDangerStations, stationsToNotify, type NotifiableStation } from "../notify";
+import { describe, it, expect } from "vitest";
+import { buildNotificationPayload, stationsToNotify, type NotifiableStation } from "../notify";
+
+// Sending, the cooldown and its failure rules are tested through the Publish Cycle
+// (publishCycle.node.test.ts), which runs them for both publishers.
 
 const NOW = Date.parse("2026-09-06T12:00:00.000Z");
 
@@ -14,18 +16,6 @@ const station = (over: Partial<NotifiableStation> & { alert?: string; ageMs?: nu
         updated_at: new Date(NOW - (over.ageMs ?? 60_000)).toISOString(),
     },
 });
-
-function stubOneSignal(response = new Response("{}", { status: 200 })) {
-    const fn = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => response.clone());
-    vi.stubGlobal("fetch", fn);
-    return fn;
-}
-
-beforeEach(async () => {
-    await env.SYNC_STATE.delete("notif:160");
-    await env.SYNC_STATE.delete("notif:161");
-});
-afterEach(() => vi.unstubAllGlobals());
 
 describe("stationsToNotify", () => {
     it("selects only stations at danger", () => {
@@ -79,74 +69,5 @@ describe("buildNotificationPayload", () => {
         expect(params.get("src")).toBe("alert");
         expect(params.get("level")).toBe("3");
         expect(params.get("sent")).toBe(String(NOW));
-    });
-});
-
-describe("notifyDangerStations", () => {
-    const withCreds = { ...env, ONESIGNAL_APP_ID: "app", ONESIGNAL_REST_API_KEY: "key" } as Env;
-
-    it("sends one alert and starts the cooldown", async () => {
-        const fetchFn = stubOneSignal();
-        const result = await notifyDangerStations(withCreds, [station()], () => NOW);
-
-        expect(result).toEqual({ sent: 1, skipped: 0 });
-        expect(fetchFn).toHaveBeenCalledTimes(1);
-        expect(await env.SYNC_STATE.get("notif:160")).toBe("1");
-    });
-
-    it("stamps the Notification URL with the send time from its clock", async () => {
-        const fetchFn = stubOneSignal();
-        await notifyDangerStations(withCreds, [station()], () => NOW);
-
-        const init = fetchFn.mock.calls[0][1];
-        const url = new URL(JSON.parse(init?.body as string).url);
-        expect(url.searchParams.get("sent")).toBe(String(NOW));
-        expect(url.searchParams.get("src")).toBe("alert");
-    });
-
-    it("stays silent for an hour after sending", async () => {
-        stubOneSignal();
-        await notifyDangerStations(withCreds, [station()], () => NOW);
-        const fetchFn = stubOneSignal();
-
-        const result = await notifyDangerStations(withCreds, [station()], () => NOW + 300_000);
-
-        expect(result).toEqual({ sent: 0, skipped: 1 });
-        expect(fetchFn).not.toHaveBeenCalled();
-    });
-
-    it("does not silence a station when OneSignal rejects the send", async () => {
-        // Writing the cooldown before confirming delivery would swallow the alert for an
-        // hour on a transient 500.
-        stubOneSignal(new Response("nope", { status: 500 }));
-
-        const result = await notifyDangerStations(withCreds, [station()], () => NOW);
-
-        expect(result.sent).toBe(0);
-        expect(await env.SYNC_STATE.get("notif:160")).toBeNull();
-    });
-
-    it("does not silence a station when the request throws", async () => {
-        vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("network"); }));
-
-        await expect(notifyDangerStations(withCreds, [station()], () => NOW)).resolves.toMatchObject({ sent: 0 });
-        expect(await env.SYNC_STATE.get("notif:160")).toBeNull();
-    });
-
-    it("cools down each station independently", async () => {
-        stubOneSignal();
-        const result = await notifyDangerStations(
-            withCreds, [station({ id: "160" }), station({ id: "161" })], () => NOW
-        );
-        expect(result.sent).toBe(2);
-    });
-
-    it("skips quietly when OneSignal is not configured", async () => {
-        const fetchFn = stubOneSignal();
-        // A staging deployment without secrets must still sync.
-        const result = await notifyDangerStations(env as Env, [station()], () => NOW);
-
-        expect(result).toEqual({ sent: 0, skipped: 1 });
-        expect(fetchFn).not.toHaveBeenCalled();
     });
 });

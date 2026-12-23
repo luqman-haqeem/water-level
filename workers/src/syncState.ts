@@ -1,4 +1,5 @@
 import type { SyncStateLike, SyncStatus } from "./shared";
+import type { StateStore } from "./ports";
 
 /** One KV key replaces the whole Convex `syncState` table — there is only ever one row. */
 export const SYNC_STATE_KEY = "syncState:waterLevels";
@@ -9,8 +10,19 @@ export interface SyncStateRow extends SyncStateLike {
     coordinatesFetchedAt?: string;
 }
 
-export async function readSyncState(kv: KVNamespace): Promise<SyncStateRow | null> {
-    return await kv.get<SyncStateRow>(SYNC_STATE_KEY, "json");
+/**
+ * The stored row, or null when there is none yet. Throws when the store cannot be read,
+ * so the caller can tell "no previous state" from "previous state unknown".
+ */
+export async function readSyncState(state: StateStore): Promise<SyncStateRow | null> {
+    const raw = await state.get(SYNC_STATE_KEY);
+    if (raw === null) return null;
+    try {
+        return JSON.parse(raw) as SyncStateRow;
+    } catch {
+        console.warn("Sync state unparseable, starting from none");
+        return null;
+    }
 }
 
 export interface RecordArgs {
@@ -48,12 +60,6 @@ export function nextSyncState(previous: SyncStateRow | null, args: RecordArgs): 
     };
 }
 
-export async function recordSyncState(
-    kv: KVNamespace,
-    previous: SyncStateRow | null,
-    args: RecordArgs
-): Promise<SyncStateRow> {
-    const next = nextSyncState(previous, args);
-    await kv.put(SYNC_STATE_KEY, JSON.stringify(next));
-    return next;
+export async function writeSyncState(state: StateStore, row: SyncStateRow): Promise<void> {
+    await state.put(SYNC_STATE_KEY, JSON.stringify(row));
 }
