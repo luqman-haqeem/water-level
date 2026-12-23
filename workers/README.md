@@ -36,6 +36,20 @@ committed (same convention as `convex/_generated`). It supersedes
 cd workers && npx wrangler types
 ```
 
+## Deploying
+
+`.github/workflows/deploy-workers.yml` deploys both Workers (`wl-sync` and `wl-cameras`,
+production configs) on every push to `main` that touches `workers/**`, the shared
+modules under `convex/lib/**` and `convex/sync/**`, or `package-lock.json`. It runs the
+tests first, golden output included. Start a deploy by hand with
+`gh workflow run deploy-workers.yml`.
+
+It needs a `CLOUDFLARE_API_TOKEN` repo secret (the *Edit Cloudflare Workers* template)
+and a `CLOUDFLARE_ACCOUNT_ID` repo variable. `scripts/setup-worker-deploy.sh` walks you
+through both.
+
+Staging is deployed by hand: `npx wrangler deploy --env staging --config workers/wrangler.toml`.
+
 ## Secrets
 
 `ONESIGNAL_APP_ID` and `ONESIGNAL_REST_API_KEY`. Both are optional — without them the
