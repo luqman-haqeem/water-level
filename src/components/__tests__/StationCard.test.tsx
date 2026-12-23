@@ -17,6 +17,11 @@ vi.mock("@/components/MicroTrendChart", () => ({
     default: () => <div data-testid="micro-trend-chart" />,
 }));
 
+// Same for RateOfRise; the station list route tests cover the real one on the card
+vi.mock("@/components/RateOfRise", () => ({
+    default: () => null,
+}));
+
 // Mock WaterLevelGauge
 vi.mock("@/components/WaterLevelGauge", () => ({
     default: () => <div data-testid="water-level-gauge" />,
