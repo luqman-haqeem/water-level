@@ -144,7 +144,7 @@ describe("useStationSubscription", () => {
             expect(result.current.isSubscribed).toBe(true);
             expect(mockToast).toHaveBeenCalledExactlyOnceWith({
                 title: "🔔 Subscribed to Test Station",
-                description: "You'll receive alerts when this station reaches danger level",
+                description: "You'll receive notifications when this station reaches Danger level",
             });
         });
 
@@ -206,7 +206,7 @@ describe("useStationSubscription", () => {
             await act(async () => result.current.toggle());
 
             expect(mockToast).toHaveBeenCalledExactlyOnceWith({
-                title: "Alerts not available",
+                title: "Notifications not available",
                 description: "This browser can't receive push notifications.",
             });
             expect(mockSubscribeToStation).not.toHaveBeenCalled();
@@ -268,7 +268,7 @@ describe("useStationSubscription", () => {
             expect(result.current.isSubscribed).toBe(false);
             expect(result.current.isLoading).toBe(false);
             expect(mockToast).toHaveBeenCalledExactlyOnceWith({
-                title: "Alerts not turned on",
+                title: "Notifications not turned on",
                 description: "We couldn't set up notifications on this device. Please try again.",
             });
         });
@@ -288,7 +288,7 @@ describe("useStationSubscription", () => {
             expect(result.current.isLoading).toBe(false);
             expect(mockToast).toHaveBeenCalledExactlyOnceWith({
                 title: "🔕 Unsubscribed from Test Station",
-                description: "You'll no longer receive alerts for this station",
+                description: "You'll no longer receive notifications for this station",
             });
         });
 

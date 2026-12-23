@@ -45,8 +45,8 @@ const readPermission = (): NotificationPermission =>
  *
  * A station only reads as subscribed when this device can actually receive
  * push (supported platform + granted permission). Otherwise an iOS Safari tab,
- * or a browser whose permission was later revoked, would show "Alerts On" for
- * alerts that can never arrive (#78).
+ * or a browser whose permission was later revoked, would show "Notifications On" for
+ * Notifications that can never arrive (#78).
  */
 export function useStationSubscription({
     stationId,
@@ -92,14 +92,14 @@ export function useStationSubscription({
             } else {
                 toast({
                     title: `\uD83D\uDD14 Subscribed to ${stationName}`,
-                    description: "You'll receive alerts when this station reaches danger level",
+                    description: "You'll receive notifications when this station reaches Danger level",
                 });
             }
         } else if (result.reason === "denied") {
             toast(BLOCKED_TOAST);
         } else {
             toast({
-                title: "Alerts not turned on",
+                title: "Notifications not turned on",
                 description: "We couldn't set up notifications on this device. Please try again.",
             });
         }
@@ -111,7 +111,7 @@ export function useStationSubscription({
         // Said straight away; a background failure only puts the bell back.
         toast({
             title: `\uD83D\uDD15 Unsubscribed from ${stationName}`,
-            description: "You'll no longer receive alerts for this station",
+            description: "You'll no longer receive notifications for this station",
         });
         try {
             await unsubscribeFromStation(stationId);
@@ -135,7 +135,7 @@ export function useStationSubscription({
         }
         if (support === "unsupported") {
             toast({
-                title: "Alerts not available",
+                title: "Notifications not available",
                 description: "This browser can't receive push notifications.",
             });
             return;

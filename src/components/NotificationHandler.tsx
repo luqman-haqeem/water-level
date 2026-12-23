@@ -42,15 +42,15 @@ export default function NotificationHandler({
                     <DialogTitle>Station Notifications</DialogTitle>
                     <DialogDescription>
                         Manage your per-station push notification subscriptions.
-                        You will receive alerts when subscribed stations reach
-                        danger levels.
+                        You will receive notifications when subscribed stations reach
+                        Danger level.
                     </DialogDescription>
                 </DialogHeader>
                 {stations.length > 0 && !canReceivePush() && (
                     <p role="alert" className="text-sm text-destructive">
                         {getPushSupport() === "ios-install-required"
-                            ? "Alerts can't reach this device yet. Add the app to your Home Screen and open it from there."
-                            : "Alerts can't reach this device. Allow notifications for this site in your browser settings."}
+                            ? "Notifications can't reach this device yet. Add the app to your Home Screen and open it from there."
+                            : "Notifications can't reach this device. Allow notifications for this site in your browser settings."}
                     </p>
                 )}
                 <div className="py-4 space-y-2">

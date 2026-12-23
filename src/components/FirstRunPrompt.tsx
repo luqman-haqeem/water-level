@@ -56,7 +56,7 @@ export default function FirstRunPrompt({
             <WaterIcon size="xl" className="text-primary h-16 w-16 mb-6" />
             <h1 className="text-heading-1 mb-2">River Water Level</h1>
             <p className="text-muted-foreground max-w-sm mb-8">
-                Get alerted when rivers near you reach danger level.
+                Get notified when rivers near you reach Danger level.
             </p>
             <div className="flex flex-col items-center gap-3 w-full max-w-xs">
                 <Button
