@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo } from "react";
 import { Input } from "@/components/ui/input";
 import FullscreenModal from "@/components/FullscreenModal";
 import { track } from "@/lib/analytics";
+import JpsAttribution from "@/components/JpsAttribution";
 import CameraCard from "@/components/CameraCard";
 import { CameraSkeleton } from "@/components/SkeletonCard";
 import { useCameras } from "@/hooks/useCameras";
@@ -180,6 +181,7 @@ export function CamerasRoute() {
                             </div>
                         )}
                     </div>
+                    <JpsAttribution />
                     <div className="pb-20"></div>
                     <FullscreenModal
                         open={isFullscreenOpen}
