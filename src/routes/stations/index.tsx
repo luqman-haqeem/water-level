@@ -7,11 +7,12 @@ import StationCard from "@/components/StationCard";
 import { StationSkeleton } from "@/components/SkeletonCard";
 import { haptics } from "@/utils/haptics";
 import { useStations } from "@/hooks/useStations";
-import { useFilter, FilterOptions } from "@/lib/FilterContext";
+import { useFilter } from "@/lib/FilterContext";
 import AdvancedFilter from "@/components/AdvancedFilter";
 import StatusSummary from "@/components/StatusSummary";
 import { useLocation } from "@/hooks/useLocation";
-import { calculateDistance, getLocationPermissionState } from "@/utils/locationUtils";
+import { distanceToStation, queryStations } from "@/lib/stationListQuery";
+import { getLocationPermissionState } from "@/utils/locationUtils";
 import { useNow } from "@/hooks/useNow";
 import { evaluateStation, statusLevel } from "../../../convex/lib/stationRules";
 import { districtName } from "@/lib/districtName";
@@ -56,171 +57,10 @@ export function StationsRoute() {
 
     const now = useNow();
 
-    // Pre-compute district and alert level maps for faster filtering
-    const { districtMap, alertLevelMap, sortedStations } = useMemo(() => {
-        const districtMap = new Map<string, PublishedStation[]>();
-        const alertLevelMap = new Map<string, PublishedStation[]>();
-
-        stationsData.forEach((station) => {
-            const district = districtName(station);
-            if (!districtMap.has(district)) {
-                districtMap.set(district, []);
-            }
-            districtMap.get(district)!.push(station);
-
-            // Bucket on the shown Status: Stale or missing data lands under '-1' ("No data").
-            const alertLevel = String(statusLevel(evaluateStation(station, now).status));
-            if (!alertLevelMap.has(alertLevel)) {
-                alertLevelMap.set(alertLevel, []);
-            }
-            alertLevelMap.get(alertLevel)!.push(station);
-        });
-
-        const sortedStations = [...stationsData].sort((a, b) =>
-            a.station_name.localeCompare(b.station_name)
-        );
-
-        return { districtMap, alertLevelMap, sortedStations };
-    }, [stationsData, now]);
-
-    // Apply advanced filters
-    const applyAdvancedFilters = useCallback(
-        (stations: PublishedStation[], filters: FilterOptions) => {
-            let filtered =
-                filters.sortBy === "name" && filters.sortOrder === "asc"
-                    ? [...sortedStations]
-                    : [...stations];
-
-            if (filters.districts.length > 0) {
-                const stationsInDistricts = new Set<PublishedStation>();
-                filters.districts.forEach((district) => {
-                    const stationsInDistrict =
-                        districtMap.get(district) || [];
-                    stationsInDistrict.forEach((station) =>
-                        stationsInDistricts.add(station)
-                    );
-                });
-                filtered = Array.from(stationsInDistricts);
-            }
-
-            if (filters.alertLevels.length > 0) {
-                const stationsWithAlertLevels = new Set<PublishedStation>();
-                filters.alertLevels.forEach((level) => {
-                    const stationsAtLevel = alertLevelMap.get(level) || [];
-                    stationsAtLevel.forEach((station) =>
-                        stationsWithAlertLevels.add(station)
-                    );
-                });
-
-                if (filters.districts.length > 0) {
-                    filtered = filtered.filter((station) =>
-                        stationsWithAlertLevels.has(station)
-                    );
-                } else {
-                    filtered = Array.from(stationsWithAlertLevels);
-                }
-            }
-
-            if (filters.showCameraOnly) {
-                filtered = filtered.filter(
-                    (station) => station.cameras !== null
-                );
-            }
-
-            if (!filters.showOfflineStations) {
-                filtered = filtered.filter(
-                    (station) => station.station_status
-                );
-            }
-
-            if (
-                filters.waterLevelRange.min !== null ||
-                filters.waterLevelRange.max !== null
-            ) {
-                const { min, max } = filters.waterLevelRange;
-                filtered = filtered.filter((station) => {
-                    const level = station.current_levels?.current_level;
-                    if (level === undefined) return false;
-                    return (
-                        (min === null || level >= min) &&
-                        (max === null || level <= max)
-                    );
-                });
-            }
-
-            if (
-                !(filters.sortBy === "name" && filters.sortOrder === "asc")
-            ) {
-                filtered.sort((a, b) => {
-                    let comparison = 0;
-
-                    switch (filters.sortBy) {
-                        case "name":
-                            comparison = a.station_name.localeCompare(
-                                b.station_name
-                            );
-                            break;
-                        case "waterLevel":
-                            comparison =
-                                (a.current_levels?.current_level || 0) -
-                                (b.current_levels?.current_level || 0);
-                            break;
-                        case "lastUpdated": {
-                            const aTime = new Date(
-                                a.current_levels?.updated_at || 0
-                            ).getTime();
-                            const bTime = new Date(
-                                b.current_levels?.updated_at || 0
-                            ).getTime();
-                            comparison = bTime - aTime;
-                            break;
-                        }
-                        case "district":
-                            comparison = districtName(a).localeCompare(
-                                districtName(b)
-                            );
-                            break;
-                        case "nearest":
-                            if (!location.coordinates) {
-                                comparison =
-                                    a.station_name.localeCompare(
-                                        b.station_name
-                                    );
-                            } else {
-                                const userCoords = location.coordinates;
-                                const distanceA =
-                                    a.latitude && a.longitude
-                                        ? calculateDistance(userCoords, {
-                                              latitude: a.latitude,
-                                              longitude: a.longitude,
-                                          })
-                                        : Infinity;
-                                const distanceB =
-                                    b.latitude && b.longitude
-                                        ? calculateDistance(userCoords, {
-                                              latitude: b.latitude,
-                                              longitude: b.longitude,
-                                          })
-                                        : Infinity;
-                                comparison = distanceA - distanceB;
-                            }
-                            break;
-                    }
-
-                    return filters.sortOrder === "desc"
-                        ? -comparison
-                        : comparison;
-                });
-            }
-
-            return filtered;
-        },
-        [sortedStations, districtMap, alertLevelMap, location.coordinates]
+    const { ordered, counts } = useMemo(
+        () => queryStations(stationsData, advancedFilters, { now, position: location.coordinates }),
+        [stationsData, advancedFilters, now, location.coordinates]
     );
-
-    const displayedStations = useMemo(() => {
-        return applyAdvancedFilters(stationsData, advancedFilters);
-    }, [stationsData, advancedFilters, applyAdvancedFilters]);
 
     // Debounce search term
     useEffect(() => {
@@ -304,7 +144,7 @@ export function StationsRoute() {
         myStations.forEach((s) => pinnedIds.add(s.id));
         needsAttentionStations.forEach((s) => pinnedIds.add(s.id));
 
-        let result = displayedStations.filter(
+        let result = ordered.filter(
             (station) => !pinnedIds.has(station.id)
         );
 
@@ -323,7 +163,7 @@ export function StationsRoute() {
         }
 
         return result;
-    }, [displayedStations, debouncedSearchTerm, myStations, needsAttentionStations]);
+    }, [ordered, debouncedSearchTerm, myStations, needsAttentionStations]);
 
     // Station click handler
     const handleStationClick = useCallback(
@@ -333,12 +173,28 @@ export function StationsRoute() {
         [navigate]
     );
 
+    // Distances only mean something next to a list sorted by them.
+    const renderCard = (station: PublishedStation) => (
+        <StationCard
+            key={station.id}
+            station={station}
+            isSelected={false}
+            showGauge={false}
+            distance={
+                advancedFilters.sortBy === "nearest"
+                    ? distanceToStation(station, location.coordinates) ?? undefined
+                    : undefined
+            }
+            onSelect={() => handleStationClick(station)}
+        />
+    );
+
     return (
         <>
             <div className="flex-1 flex flex-col bg-background">
                 <div className="flex-1 p-4 sm:p-6 overflow-auto relative min-h-0">
                     {/* Status Summary Strip */}
-                    <StatusSummary stations={stationsData} />
+                    <StatusSummary counts={counts} />
 
                     {/* Search Bar + Filter Button (inline) */}
                     <div className="flex items-center gap-2 mb-4">
@@ -348,7 +204,7 @@ export function StationsRoute() {
                             onChange={(e) => setSearchTerm(e.target.value)}
                             className="min-h-touch flex-1"
                         />
-                        <AdvancedFilter stations={stationsData} />
+                        <AdvancedFilter stations={stationsData} counts={counts} resultCount={ordered.length} />
                     </div>
 
                     {/* Location Status Indicator - only shown during loading or error */}
@@ -407,32 +263,7 @@ export function StationsRoute() {
                                 My Stations
                             </h3>
                             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 md:gap-6">
-                                {myStations.map((station) => {
-                                    const distance =
-                                        advancedFilters.sortBy === "nearest" &&
-                                        location.coordinates &&
-                                        station.latitude &&
-                                        station.longitude
-                                            ? calculateDistance(
-                                                  location.coordinates,
-                                                  {
-                                                      latitude: station.latitude,
-                                                      longitude: station.longitude,
-                                                  }
-                                              )
-                                            : undefined;
-
-                                    return (
-                                        <StationCard
-                                            key={station.id}
-                                            station={station}
-                                            isSelected={false}
-                                            showGauge={false}
-                                            distance={distance}
-                                            onSelect={(s) => handleStationClick(s)}
-                                        />
-                                    );
-                                })}
+                                {myStations.map(renderCard)}
                             </div>
                         </div>
                     )}
@@ -444,32 +275,7 @@ export function StationsRoute() {
                                 Needs Attention
                             </h3>
                             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 md:gap-6">
-                                {needsAttentionStations.map((station) => {
-                                    const distance =
-                                        advancedFilters.sortBy === "nearest" &&
-                                        location.coordinates &&
-                                        station.latitude &&
-                                        station.longitude
-                                            ? calculateDistance(
-                                                  location.coordinates,
-                                                  {
-                                                      latitude: station.latitude,
-                                                      longitude: station.longitude,
-                                                  }
-                                              )
-                                            : undefined;
-
-                                    return (
-                                        <StationCard
-                                            key={station.id}
-                                            station={station}
-                                            isSelected={false}
-                                            showGauge={false}
-                                            distance={distance}
-                                            onSelect={(s) => handleStationClick(s)}
-                                        />
-                                    );
-                                })}
+                                {needsAttentionStations.map(renderCard)}
                             </div>
                         </div>
                     )}
@@ -485,36 +291,7 @@ export function StationsRoute() {
                                 )
                             )
                         ) : filteredStations.length > 0 ? (
-                            filteredStations.map((station) => {
-                                const distance =
-                                    advancedFilters.sortBy === "nearest" &&
-                                    location.coordinates &&
-                                    station.latitude &&
-                                    station.longitude
-                                        ? calculateDistance(
-                                              location.coordinates,
-                                              {
-                                                  latitude:
-                                                      station.latitude,
-                                                  longitude:
-                                                      station.longitude,
-                                              }
-                                          )
-                                        : undefined;
-
-                                return (
-                                    <StationCard
-                                        key={station.id}
-                                        station={station}
-                                        isSelected={false}
-                                        showGauge={false}
-                                        distance={distance}
-                                        onSelect={(s) =>
-                                            handleStationClick(s)
-                                        }
-                                    />
-                                );
-                            })
+                            filteredStations.map(renderCard)
                         ) : (
                             <div className="col-span-full flex flex-col items-center justify-center py-12 text-center">
                                 <p className="text-body-large text-muted-foreground mb-2">

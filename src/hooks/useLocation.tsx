@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { createContext, useContext, useState, useEffect, useCallback, type ReactNode } from 'react';
 import {
     LocationState,
     Coordinates,
@@ -8,7 +8,7 @@ import {
 } from '@/utils/locationUtils';
 import { track } from '@/lib/analytics';
 
-export function useLocation() {
+function useLocationState() {
     const [locationState, setLocationState] = useState<LocationState>({
         isLoading: false,
         isSupported: false,
@@ -105,4 +105,20 @@ export function useLocation() {
         clearLocation,
         hasLocation: !!locationState.coordinates
     };
+}
+
+const LocationContext = createContext<ReturnType<typeof useLocationState> | undefined>(undefined);
+
+/** Holds the one position every `useLocation` reads, so it outlives the page that asked for it. */
+export function LocationProvider({ children }: { children: ReactNode }) {
+    return <LocationContext.Provider value={useLocationState()}>{children}</LocationContext.Provider>;
+}
+
+/** The shared position. Reading it never prompts; only `requestLocation` can. */
+export function useLocation() {
+    const context = useContext(LocationContext);
+    if (context === undefined) {
+        throw new Error('useLocation must be used within a LocationProvider');
+    }
+    return context;
 }

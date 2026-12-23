@@ -81,7 +81,7 @@ const LEVEL: Record<Status, -1 | 0 | 1 | 2 | 3> = {
 
 /**
  * The one severity ordering: -1 (Unknown) to 3 (Danger), the same scale as the
- * published `alert_level`. Sort and compare Statuses by this, and key filters on it.
+ * published `alert_level`. Compare Statuses by this; hold and key on the Status itself.
  */
 export function statusLevel(status: Status): -1 | 0 | 1 | 2 | 3 {
     return LEVEL[status];
