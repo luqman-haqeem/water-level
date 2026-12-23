@@ -11,16 +11,17 @@ import LoadingSpinner from "@/components/LoadingSpinner";
 import { Badge } from "@/components/ui/badge";
 import formatTimestamp from "@/utils/timeUtils";
 import { useNow } from "@/hooks/useNow";
-import { evaluateStation, statusLevel, type Status, type ThresholdDistance } from "../../../convex/lib/stationRules";
+import { evaluateStation, type Status, type ThresholdDistance } from "../../../convex/lib/stationRules";
 import FullscreenModal from "@/components/FullscreenModal";
 import { useStationDetail } from "@/hooks/useStationDetail";
 import { useStations } from "@/hooks/useStations";
 import { useFilter } from "@/lib/FilterContext";
+import { useLocation } from "@/hooks/useLocation";
+import { queryStations } from "@/lib/stationListQuery";
 import MiniTrendChart from "@/components/MiniTrendChart";
 import { useEffect } from "react";
 import { useStationSubscription } from "@/hooks/useStationSubscription";
 import { getSubscribedStationIds } from "@/services/notificationService";
-import { passesOfflineFilter } from "@/lib/offlineFilter";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import NotificationPermissionDialog from "@/components/NotificationPermissionDialog";
@@ -99,44 +100,22 @@ export function StationDetailRoute() {
     const { data: stations } = useStations();
     const { advancedFilters } = useFilter();
     const now = useNow();
-    const stationsData = useMemo(() => {
-        if (!stations) return [];
-        // Offline Stations are hidden unless "show offline" is on, but a subscriber
-        // keeps theirs (ADR-0001). Re-read on isSubscribed so (un)subscribing here
-        // updates prev/next at once.
-        const offlineFilter = {
-            showOffline: advancedFilters.showOfflineStations,
-            subscribedIds: getSubscribedStationIds(),
-        };
-        let list = stations.filter((s) => passesOfflineFilter(s, offlineFilter));
-        // Apply district filter
-        if (advancedFilters.districts.length > 0) {
-            list = list.filter((s) => advancedFilters.districts.includes(s.districts.name));
-        }
-        // Apply alert level filter
-        if (advancedFilters.alertLevels.length > 0) {
-            // Same bucket as the list page: the shown Status, so Stale or missing is "No data".
-            list = list.filter((s) =>
-                advancedFilters.alertLevels.includes(String(statusLevel(evaluateStation(s, now).status)))
-            );
-        }
-        // Apply camera filter
-        if (advancedFilters.showCameraOnly) {
-            list = list.filter((s) => s.cameras !== null);
-        }
-        // Apply water level range filter
-        if (advancedFilters.waterLevelRange.min !== null || advancedFilters.waterLevelRange.max !== null) {
-            const { min, max } = advancedFilters.waterLevelRange;
-            list = list.filter((s) => {
-                const level = s.current_levels?.current_level;
-                if (level === undefined) return false;
-                return (min === null || level >= min) && (max === null || level <= max);
-            });
-        }
-        return list;
+    // The position the list page obtained, if any. Never requested here.
+    const { coordinates: position } = useLocation();
+    // The list page's order, so prev/next walks the list the visitor came from. A
+    // subscriber's Offline Station stays in it (ADR-0001); the stored Subscriptions are
+    // re-read when isSubscribed changes, so (un)subscribing here updates prev/next.
+    const orderedStations = useMemo(
+        () =>
+            queryStations(stations ?? [], advancedFilters, {
+                now,
+                position,
+                subscribedIds: getSubscribedStationIds(),
+            }).ordered,
         // isSubscribed isn't read here, but it's what changes when the stored Subscriptions do.
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [stations, advancedFilters, now, isSubscribed]);
+        [stations, advancedFilters, now, position, isSubscribed]
+    );
 
     const [isFullscreenOpen, setIsFullscreenOpen] = useState(false);
     const [fullscreenImageSrc, setFullscreenImageSrc] = useState("");
@@ -152,7 +131,7 @@ export function StationDetailRoute() {
     };
 
     // Find current station's position in the list for navigation
-    const currentIndex = stationsData.findIndex(
+    const currentIndex = orderedStations.findIndex(
         (s) => s.id.toString() === stationId
     );
 
@@ -244,22 +223,22 @@ export function StationDetailRoute() {
     };
 
     const navigateToStation = (direction: "next" | "prev") => {
-        if (stationsData.length === 0 || currentIndex === -1) return;
+        if (orderedStations.length === 0 || currentIndex === -1) return;
 
         let newIndex: number;
         if (direction === "next") {
             newIndex =
-                currentIndex + 1 >= stationsData.length
+                currentIndex + 1 >= orderedStations.length
                     ? 0
                     : currentIndex + 1;
         } else {
             newIndex =
                 currentIndex - 1 < 0
-                    ? stationsData.length - 1
+                    ? orderedStations.length - 1
                     : currentIndex - 1;
         }
 
-        const newStation = stationsData[newIndex];
+        const newStation = orderedStations[newIndex];
         if (newStation) {
             navigate({
                 to: "/stations/$id",
@@ -564,7 +543,7 @@ export function StationDetailRoute() {
                 </div>
 
                 {/* Mobile Navigation Footer - only shown when station list is available */}
-                {stationsData.length > 0 && currentIndex !== -1 && (
+                {orderedStations.length > 0 && currentIndex !== -1 && (
                     <footer className="border-t bg-background/95 backdrop-blur p-4 flex justify-between items-center md:hidden">
                         <Button
                             variant="outline"
@@ -579,7 +558,7 @@ export function StationDetailRoute() {
                                 Station {currentIndex + 1}
                             </div>
                             <div className="text-xs">
-                                of {stationsData.length}
+                                of {orderedStations.length}
                             </div>
                         </div>
                         <Button
