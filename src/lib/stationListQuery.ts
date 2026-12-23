@@ -20,7 +20,7 @@ export type StatusCounts = Record<Status, number>;
 
 export interface StationListCriteria {
     districts: string[];
-    alertLevels: Status[];
+    statuses: Status[];
     sortBy: "name" | "waterLevel" | "lastUpdated" | "district" | "nearest";
     sortOrder: "asc" | "desc";
     showCameraOnly: boolean;
@@ -87,9 +87,9 @@ export function distanceToStation(
 }
 
 function matches(station: StationListItem, status: Status, criteria: StationListCriteria): boolean {
-    const { districts, alertLevels, showCameraOnly, waterLevelRange } = criteria;
+    const { districts, statuses, showCameraOnly, waterLevelRange } = criteria;
     if (districts.length > 0 && !districts.includes(districtName(station))) return false;
-    if (alertLevels.length > 0 && !alertLevels.includes(status)) return false;
+    if (statuses.length > 0 && !statuses.includes(status)) return false;
     if (showCameraOnly && station.cameras === null) return false;
 
     const { min, max } = waterLevelRange;

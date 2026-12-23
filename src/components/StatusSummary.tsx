@@ -19,12 +19,12 @@ export default function StatusSummary({ counts }: StatusSummaryProps) {
     const { advancedFilters, updateAdvancedFilters } = useFilter()
 
     const handleSegmentClick = (status: Status) => {
-        const currentLevels = advancedFilters.alertLevels
-        // If this level is already the only active filter, clear it
-        if (currentLevels.length === 1 && currentLevels[0] === status) {
-            updateAdvancedFilters({ alertLevels: [] })
+        const current = advancedFilters.statuses
+        // If this Status is already the only active filter, clear it
+        if (current.length === 1 && current[0] === status) {
+            updateAdvancedFilters({ statuses: [] })
         } else {
-            updateAdvancedFilters({ alertLevels: [status] })
+            updateAdvancedFilters({ statuses: [status] })
         }
     }
 
@@ -35,8 +35,8 @@ export default function StatusSummary({ counts }: StatusSummaryProps) {
                 if (count === 0) return null
 
                 const isActive =
-                    advancedFilters.alertLevels.length === 1 &&
-                    advancedFilters.alertLevels[0] === status
+                    advancedFilters.statuses.length === 1 &&
+                    advancedFilters.statuses[0] === status
 
                 return (
                     <button

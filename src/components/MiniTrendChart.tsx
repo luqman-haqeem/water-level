@@ -2,7 +2,8 @@ import { useMemo, useState, useCallback } from 'react'
 import { cn } from '@/lib/utils'
 import { haptics } from '@/utils/haptics'
 import { useStationTrend } from '@/hooks/useWaterLevelHistory'
-import type { Status } from '../../convex/lib/stationRules'
+import { STATUS_FILL_CLASS, STATUS_STROKE_CLASS } from '@/lib/statusStyles'
+import { parseStatus, type Status } from '../../convex/lib/stationRules'
 import dayjs from 'dayjs'
 import utc from 'dayjs/plugin/utc'
 import timezone from 'dayjs/plugin/timezone'
@@ -28,14 +29,6 @@ interface MiniTrendChartProps {
     status: Status
     height?: number
     className?: string
-}
-
-const LINE_COLOR: Record<Status, string> = {
-    Unknown: 'text-muted-foreground stroke-muted-foreground',
-    Normal: 'text-success stroke-success',
-    Alert: 'text-alert stroke-alert',
-    Warning: 'text-warning stroke-warning',
-    Danger: 'text-destructive stroke-destructive',
 }
 
 export default function MiniTrendChart({
@@ -143,18 +136,14 @@ export default function MiniTrendChart({
         }
     }, [trendData, height, thresholds])
 
-    // Get current alert level color
-    const getAlertColor = (alertLevel: number) => {
-        switch (alertLevel) {
-            case 0: return 'text-success stroke-success'
-            case 1: return 'text-alert stroke-alert'
-            case 2: return 'text-warning stroke-warning'
-            case 3: return 'text-destructive stroke-destructive'
-            default: return 'text-muted-foreground stroke-muted-foreground'
-        }
+    // Each point keeps the Status it was recorded with. The trend point's numeric
+    // level is the published `alert_level` scale, so it reads the same way.
+    const pointColorClass = (alertLevel: number) => {
+        const pointStatus = parseStatus(String(alertLevel))
+        return `${STATUS_FILL_CLASS[pointStatus]} ${STATUS_STROKE_CLASS[pointStatus]}`
     }
 
-    const lineColorClass = LINE_COLOR[status]
+    const lineColorClass = STATUS_STROKE_CLASS[status]
 
     // Trend arrow component
     const TrendArrow = ({ direction, change }: { direction: string, change: number }) => {
@@ -295,7 +284,7 @@ export default function MiniTrendChart({
                                 cx={point.x}
                                 cy={point.y}
                                 r={isLatest ? 4 : 2.5}
-                                className={`${getAlertColor(point.alertLevel)} fill-current pointer-events-none transition-all duration-300`}
+                                className={`${pointColorClass(point.alertLevel)} pointer-events-none transition-all duration-300`}
                             />
                             <circle
                                 cx={point.x}

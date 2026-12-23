@@ -70,11 +70,11 @@ export default function AdvancedFilter({
         updateFilters({ districts: newDistricts })
     }
 
-    const toggleAlertLevel = (level: Status) => {
-        const newLevels = filters.alertLevels.includes(level)
-            ? filters.alertLevels.filter(l => l !== level)
-            : [...filters.alertLevels, level]
-        updateFilters({ alertLevels: newLevels })
+    const toggleStatus = (status: Status) => {
+        const newStatuses = filters.statuses.includes(status)
+            ? filters.statuses.filter(s => s !== status)
+            : [...filters.statuses, status]
+        updateFilters({ statuses: newStatuses })
     }
 
     return (
@@ -147,19 +147,19 @@ export default function AdvancedFilter({
 
                     <Separator />
 
-                    {/* Alert Levels */}
+                    {/* Status */}
                     <div className="space-y-3">
                         <label className="text-sm font-medium flex items-center gap-2">
                             <WaterIcon size="sm" />
-                            Alert Levels ({filters.alertLevels.length} selected)
+                            Status ({filters.statuses.length} selected)
                         </label>
                         <div className="grid grid-cols-2 gap-2">
                             {STATUS_ORDER.map((status) => (
                                 <Button
                                     key={status}
-                                    variant={filters.alertLevels.includes(status) ? "default" : "outline"}
+                                    variant={filters.statuses.includes(status) ? "default" : "outline"}
                                     size="sm"
-                                    onClick={() => toggleAlertLevel(status)}
+                                    onClick={() => toggleStatus(status)}
                                     className="justify-start theme-transition-colors"
                                 >
                                     <div className="flex items-center gap-2 w-full">

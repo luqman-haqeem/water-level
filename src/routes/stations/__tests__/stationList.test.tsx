@@ -111,7 +111,7 @@ describe("prev/next on the detail page", () => {
     );
 
     it("is hidden when the open Station is filtered out", async () => {
-        open("/stations/s-ampang", { alertLevels: ["Danger"] });
+        open("/stations/s-ampang", { statuses: ["Danger"] });
         await detailOf("Ampang");
         expect(screen.queryByRole("button", { name: "Next" })).toBeNull();
     });
