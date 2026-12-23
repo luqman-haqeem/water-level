@@ -1,4 +1,4 @@
-import type { StateStore } from "../../workers/src/ports";
+import type { FetchLike, StateStore } from "../../workers/src/ports";
 
 /**
  * The Primary's Workers KV namespace, reached from Convex over the Cloudflare REST API
@@ -35,9 +35,7 @@ export function kvConfigFromEnv(
     };
 }
 
-type FetchImpl = (input: string, init?: RequestInit) => Promise<Response>;
-
-export function createKvClient(config: KvConfig, fetchImpl: FetchImpl = (i, init) => fetch(i, init)): StateStore {
+export function createKvClient(config: KvConfig, fetchImpl: FetchLike = (i, init) => fetch(i, init)): StateStore {
     const base =
         `https://api.cloudflare.com/client/v4/accounts/${config.accountId}` +
         `/storage/kv/namespaces/${config.namespaceId}/values`;

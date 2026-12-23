@@ -1,4 +1,5 @@
 import { runSync } from "./sync";
+import { describeCycle } from "./publishCycle";
 import { fetchSummary } from "./jps";
 import { fetchCameras, publishCameras } from "./cameraMetadata";
 
@@ -46,12 +47,6 @@ export default {
 
         const result = await runSync(env);
         // eslint-disable-next-line no-console -- `wrangler tail` is a scheduled Worker's only output
-        console.log(
-            `wl-sync: outcome=${result.outcome} stations=${result.stationsCount} ` +
-                `status=${result.overallStatus ?? "UNKNOWN"} failedDistricts=${result.failedDistricts.length} ` +
-                `notified=${result.notifications.sent} skipped=${result.notifications.skipped}` +
-                `${result.writeFailures.length ? ` writeFailures=${result.writeFailures.join(",")}` : ""}` +
-                `${result.error ? ` error=${result.error}` : ""}`
-        );
+        console.log(`wl-sync: ${describeCycle(result)}`);
     },
 };

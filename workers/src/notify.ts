@@ -54,12 +54,18 @@ export function stationsToNotify<S extends NotifiableStation>(stations: S[], now
 
 const cooldownKey = (stationId: string) => `notif:${stationId}`;
 
+/** Credentials for the OneSignal REST API. */
+export interface OneSignalConfig {
+    appId: string;
+    restApiKey: string;
+}
+
 export interface NotifyPorts {
     /** Holds the `notif:{id}` cooldowns. The same store the sync state lives in. */
     state: StateStore;
     fetch: FetchLike;
     /** Absent on a deployment without OneSignal secrets: Notifications are skipped. */
-    oneSignal?: { appId: string; restApiKey: string };
+    oneSignal?: OneSignalConfig;
     siteUrl: string;
     now: () => number;
 }

@@ -49,7 +49,10 @@ function ports(r2: R2Client, world: JpsWorld = jps()) {
     const fetch = routedFetch(world);
     const p: StandbyPorts = {
         r2, state: state.store, fetch: fetch.fetch,
-        config: { jpsBaseUrl: "https://jps.test/api", siteUrl: "https://site.test", oneSignal: { appId: "a", restApiKey: "k" } },
+        config: {
+            jpsBaseUrl: "https://jps.test/api", siteUrl: "https://site.test",
+            oneSignal: { appId: "a", restApiKey: "k" }, publisher: "standby",
+        },
         now: () => NOW, retry: { retries: 0, backoffMs: 0 },
     };
     return { ports: p, state, fetch };
@@ -129,6 +132,7 @@ describe("standbyPortsFromEnv", () => {
             jpsBaseUrl: "https://infobanjirjps.selangor.gov.my/JPSAPI/api",
             siteUrl: "https://site.test",
             oneSignal: { appId: "app", restApiKey: "key" },
+            publisher: "standby",
         });
     });
 
