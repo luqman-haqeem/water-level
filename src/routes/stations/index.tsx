@@ -3,6 +3,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { LocationIcon, BellIcon } from "@/components/icons/IconLibrary";
+import JpsAttribution from "@/components/JpsAttribution";
 import StationCard from "@/components/StationCard";
 import { StationSkeleton } from "@/components/SkeletonCard";
 import { haptics } from "@/utils/haptics";
@@ -311,6 +312,7 @@ export function StationsRoute() {
                             </div>
                         )}
                     </div>
+                    <JpsAttribution />
                     <div className="pb-20"></div>
                 </div>
             </div>

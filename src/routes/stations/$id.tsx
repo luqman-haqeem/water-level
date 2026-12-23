@@ -7,6 +7,7 @@ import { BellIcon, BellRingIcon } from "@/components/icons/IconLibrary";
 import useSwipeGestures from "@/hooks/useSwipeGestures";
 import StatusBadge from "@/components/StatusBadge";
 import { STATUS_TEXT_CLASS } from "@/lib/statusStyles";
+import JpsAttribution from "@/components/JpsAttribution";
 import WaterLevelGauge from "@/components/WaterLevelGauge";
 import LoadingSpinner from "@/components/LoadingSpinner";
 import { Badge } from "@/components/ui/badge";
@@ -460,6 +461,8 @@ export function StationDetailRoute() {
                             )}
                         </CardContent>
                     </Card>
+
+                    <JpsAttribution />
                 </div>
 
                 {/* Mobile Navigation Footer - only shown when station list is available */}

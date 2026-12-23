@@ -1,3 +1,4 @@
+import { JpsPortalLink } from "@/components/JpsAttribution";
 import {
     Dialog,
     DialogContent,
@@ -130,9 +131,10 @@ export default function HowItWorksDialog({
                             icon={<BellIcon size="sm" />}
                             title="Tap the bell to get notifications"
                         >
-                            You&apos;ll get a push notification the moment that
-                            station reaches Danger level — even when the app is
-                            closed.
+                            We&apos;ll send a push notification when that station
+                            reaches Danger level, even when the app is closed.
+                            It can be late or fail to arrive, so don&apos;t rely
+                            on it alone in heavy rain.
                         </Callout>
                         <Callout
                             icon={<CameraIcon size="sm" />}
@@ -177,7 +179,7 @@ export default function HowItWorksDialog({
                     </div>
 
                     <p className="text-xs text-muted-foreground">
-                        Data comes from JPS Selangor and refreshes every 15
+                        Data comes from <JpsPortalLink /> and refreshes every 15
                         minutes.
                     </p>
                 </div>
