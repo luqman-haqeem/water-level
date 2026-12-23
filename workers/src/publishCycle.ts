@@ -17,7 +17,7 @@ import { coordinatesFromStations, fetchCoordinates, mergeCoordinates, readPublis
 import { mergeStations, reusedStations, shouldFetchCoordinates } from "./districtPlan";
 import { readCameras, type SnapshotReader } from "./snapshotFiles";
 import { indexCamerasByStation } from "./stationCameras";
-import { notifyDangerStations, stationsToNotify } from "./notify";
+import { notifyDangerStations, stationsToNotify, type OneSignalConfig } from "./notify";
 import { HISTORY_CACHE_CONTROL, buildHistoryFile } from "./history";
 import type { FetchLike, SnapshotStore, StateStore } from "./ports";
 
@@ -50,9 +50,28 @@ export interface CycleConfig {
     jpsBaseUrl: string;
     siteUrl: string;
     /** Absent when OneSignal is not configured: Notifications are skipped with a warning. */
-    oneSignal?: { appId: string; restApiKey: string };
+    oneSignal?: OneSignalConfig;
     /** Only the Standby marks meta.json; the Primary leaves the field out. */
     publisher: "primary" | "standby";
+}
+
+/** The env vars both publishers configure the cycle with, under the same names. */
+export interface CycleEnv {
+    JPS_BASE_URL: string;
+    SITE_URL?: string;
+    ONESIGNAL_APP_ID?: string;
+    ONESIGNAL_REST_API_KEY?: string;
+}
+
+/** The cycle's config from a publisher's env. OneSignal needs both of its vars. */
+export function cycleConfigFromEnv(env: CycleEnv, publisher: CycleConfig["publisher"]): CycleConfig {
+    const { ONESIGNAL_APP_ID: appId, ONESIGNAL_REST_API_KEY: restApiKey } = env;
+    return {
+        jpsBaseUrl: env.JPS_BASE_URL,
+        siteUrl: env.SITE_URL ?? "",
+        oneSignal: appId && restApiKey ? { appId, restApiKey } : undefined,
+        publisher,
+    };
 }
 
 export interface CyclePorts {
@@ -89,6 +108,20 @@ export interface CycleResult {
     /** Keys (Snapshot objects or the sync-state key) that could not be written. */
     writeFailures: string[];
     error?: string;
+}
+
+/**
+ * The result as the one line each adapter logs after its own prefix. `wrangler tail` and
+ * Convex log searches match on this text, so its format is pinned by test.
+ */
+export function describeCycle(result: CycleResult): string {
+    return (
+        `outcome=${result.outcome} stations=${result.stationsCount} ` +
+        `status=${result.overallStatus ?? "UNKNOWN"} failedDistricts=${result.failedDistricts.length} ` +
+        `notified=${result.notifications.sent} skipped=${result.notifications.skipped}` +
+        `${result.writeFailures.length ? ` writeFailures=${result.writeFailures.join(",")}` : ""}` +
+        `${result.error ? ` error=${result.error}` : ""}`
+    );
 }
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));

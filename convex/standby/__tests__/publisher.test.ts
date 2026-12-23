@@ -129,6 +129,7 @@ describe("standbyPortsFromEnv", () => {
             jpsBaseUrl: "https://infobanjirjps.selangor.gov.my/JPSAPI/api",
             siteUrl: "https://site.test",
             oneSignal: { appId: "app", restApiKey: "key" },
+            publisher: "standby",
         });
     });
 

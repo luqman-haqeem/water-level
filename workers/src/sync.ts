@@ -1,4 +1,4 @@
-import { runPublishCycle, type CycleResult } from "./publishCycle";
+import { cycleConfigFromEnv, runPublishCycle, type CycleResult } from "./publishCycle";
 import { kvState, r2Snapshot } from "./bindings";
 import type { RetryOverrides } from "./jps";
 
@@ -15,18 +15,12 @@ export interface SyncDeps {
  * them too.
  */
 export async function runSync(env: Env, deps: SyncDeps = {}): Promise<CycleResult> {
-    const { ONESIGNAL_APP_ID: appId, ONESIGNAL_REST_API_KEY: restApiKey } = env;
     return runPublishCycle({
         snapshot: r2Snapshot(env.SNAPSHOT),
         state: kvState(env.SYNC_STATE),
         // Looked up per call, not captured, so a stubbed global fetch is honoured.
         fetch: (input, init) => fetch(input, init),
-        config: {
-            jpsBaseUrl: env.JPS_BASE_URL,
-            siteUrl: env.SITE_URL ?? "",
-            oneSignal: appId && restApiKey ? { appId, restApiKey } : undefined,
-            publisher: "primary",
-        },
+        config: cycleConfigFromEnv(env, "primary"),
         now: deps.now,
         retry: deps.retry,
     });

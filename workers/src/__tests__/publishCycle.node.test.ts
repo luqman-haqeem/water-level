@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { runPublishCycle, type CycleConfig, type CyclePorts } from "../publishCycle";
+import { cycleConfigFromEnv, describeCycle, runPublishCycle, type CycleConfig, type CyclePorts, type CycleResult } from "../publishCycle";
 import { JSON_CACHE_CONTROL, SNAPSHOT_KEYS } from "../shared";
 import { SYNC_STATE_KEY, type SyncStateRow } from "../syncState";
 import { COORDINATES_REFRESH_INTERVAL_MS } from "../districtPlan";
@@ -551,5 +551,55 @@ describe("when the Snapshot cannot be written", () => {
         const result = await h.cycle();
         expect(result).toMatchObject({ outcome: "published", writeFailures: ["history/2026-09-05/120000.json"] });
         expect(h.meta().status).toBe("ok");
+    });
+});
+
+describe("describeCycle", () => {
+    const RESULT: CycleResult = {
+        outcome: "published", attemptedAt: "2026-09-05T12:00:00.000Z", stationsCount: 152, overallStatus: "DANGER",
+        failedDistricts: [], notifications: { sent: 2, skipped: 1 }, writeFailures: [],
+    };
+
+    // Log searches match on this exact text, so the whole line is pinned.
+    it("gives the result as one line of key=value pairs", () => {
+        expect(describeCycle(RESULT)).toBe(
+            "outcome=published stations=152 status=DANGER failedDistricts=0 notified=2 skipped=1"
+        );
+    });
+
+    it("adds write failures and the error only when there are any", () => {
+        expect(describeCycle({
+            ...RESULT, outcome: "upstream_error", stationsCount: 0, overallStatus: null, failedDistricts: ["GOMBAK", "KLANG"],
+            notifications: { sent: 0, skipped: 0 }, writeFailures: ["meta.json", "syncState:waterLevels"], error: "HTTP 503",
+        })).toBe(
+            "outcome=upstream_error stations=0 status=UNKNOWN failedDistricts=2 notified=0 skipped=0" +
+                " writeFailures=meta.json,syncState:waterLevels error=HTTP 503"
+        );
+    });
+});
+
+describe("cycleConfigFromEnv", () => {
+    const ENV = { JPS_BASE_URL: "https://jps.test/api" };
+
+    it.each(["primary", "standby"] as const)("reads the %s's config from its env", (publisher) => {
+        const env = { ...ENV, SITE_URL: "https://site.test", ONESIGNAL_APP_ID: "app", ONESIGNAL_REST_API_KEY: "key" };
+        expect(cycleConfigFromEnv(env, publisher)).toEqual({
+            jpsBaseUrl: "https://jps.test/api",
+            siteUrl: "https://site.test",
+            oneSignal: { appId: "app", restApiKey: "key" },
+            publisher,
+        });
+    });
+
+    it("leaves the site URL empty when it is not set", () => {
+        expect(cycleConfigFromEnv(ENV, "primary").siteUrl).toBe("");
+    });
+
+    it.each([
+        ["neither var is set", {}],
+        ["only the app id is set", { ONESIGNAL_APP_ID: "app" }],
+        ["only the REST key is set", { ONESIGNAL_REST_API_KEY: "key" }],
+    ])("leaves OneSignal out when %s", (_, vars) => {
+        expect(cycleConfigFromEnv({ ...ENV, ...vars }, "primary").oneSignal).toBeUndefined();
     });
 });

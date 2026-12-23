@@ -5,7 +5,13 @@ import { createR2Client, r2ConfigFromEnv, type R2Client } from "../lib/r2";
 import { createKvClient, kvConfigFromEnv } from "../lib/kv";
 import { SNAPSHOT_KEYS } from "../sync/snapshotBuilder";
 import { decideStandby, type StandbyReason } from "./decide";
-import { runPublishCycle, type CycleConfig, type CycleResult } from "../../workers/src/publishCycle";
+import {
+    cycleConfigFromEnv,
+    describeCycle,
+    runPublishCycle,
+    type CycleConfig,
+    type CycleResult,
+} from "../../workers/src/publishCycle";
 import type { FetchLike, SnapshotStore, StateStore } from "../../workers/src/ports";
 import type { RetryOverrides } from "../../workers/src/jps";
 
@@ -23,6 +29,7 @@ export interface StandbyPorts {
     /** The Primary's KV namespace over the REST API (ADR-0003). */
     state: StateStore;
     fetch: FetchLike;
+    /** No `publisher`: `runStandbyPublish` always marks the Snapshot as the Standby's. */
     config: Omit<CycleConfig, "publisher">;
     now?: () => number;
     retry?: RetryOverrides;
@@ -83,13 +90,7 @@ export async function runStandbyPublish(ports: StandbyPorts): Promise<StandbyRes
         now,
         retry: ports.retry,
     });
-    console.log(
-        `standby: outcome=${cycle.outcome} stations=${cycle.stationsCount} ` +
-            `status=${cycle.overallStatus ?? "UNKNOWN"} failedDistricts=${cycle.failedDistricts.length} ` +
-            `notified=${cycle.notifications.sent} skipped=${cycle.notifications.skipped}` +
-            `${cycle.writeFailures.length ? ` writeFailures=${cycle.writeFailures.join(",")}` : ""}` +
-            `${cycle.error ? ` error=${cycle.error}` : ""}`
-    );
+    console.log(`standby: ${describeCycle(cycle)}`);
     return { reason: decision.reason, ageMs: decision.ageMs, cycle };
 }
 
@@ -109,16 +110,11 @@ function unconfiguredState(missing: string[]): StateStore {
  */
 export function standbyPortsFromEnv(env: Record<string, string | undefined>): StandbyPorts {
     const kv = kvConfigFromEnv(env);
-    const { ONESIGNAL_APP_ID: appId, ONESIGNAL_REST_API_KEY: restApiKey } = env;
     return {
         r2: createR2Client(r2ConfigFromEnv(env)),
         state: kv.config ? createKvClient(kv.config) : unconfiguredState(kv.missing),
         fetch: (input, init) => fetch(input, init),
-        config: {
-            jpsBaseUrl: env.JPS_BASE_URL ?? DEFAULT_JPS_BASE_URL,
-            siteUrl: env.SITE_URL ?? "",
-            oneSignal: appId && restApiKey ? { appId, restApiKey } : undefined,
-        },
+        config: cycleConfigFromEnv({ ...env, JPS_BASE_URL: env.JPS_BASE_URL ?? DEFAULT_JPS_BASE_URL }, "standby"),
     };
 }
 
