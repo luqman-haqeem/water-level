@@ -51,7 +51,7 @@ export function rateOfRise(
     if (readings.length < MIN_READINGS) return null;
 
     const trusted = withoutUnconfirmedJumps(readings);
-    if (trusted.at(-1) !== latest) return null;
+    if (!trusted.includes(latest)) return null;
 
     const gap = (r: TrendReading) => latest.timestamp - r.timestamp;
     const offTarget = (r: TrendReading) => Math.abs(gap(r) - TARGET_GAP_MS);
@@ -71,7 +71,8 @@ export function rateOfRise(
 function withoutUnconfirmedJumps(readings: readonly TrendReading[]): TrendReading[] {
     const trusted: TrendReading[] = [];
     readings.forEach((reading, i) => {
-        const previous = trusted.at(-1);
+        // Not `.at(-1)`: browsers before Safari 15.4 lack it, and Vite adds no polyfill.
+        const previous: TrendReading | undefined = trusted[trusted.length - 1];
         const step = previous ? metresBetween(previous, reading) : 0;
         if (previous && Math.abs(step) >= JUMP_METRES) {
             const next = readings[i + 1];
