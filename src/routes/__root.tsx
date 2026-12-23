@@ -4,6 +4,7 @@ import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { OfflineBanner } from "@/components/OfflineBanner";
 import { DataFreshnessBanner } from "@/components/DataFreshnessBanner";
 import Layout from "@/components/layout";
+import { LocationProvider } from "@/hooks/useLocation";
 import { useEffect } from "react";
 import posthog from "posthog-js";
 import { PostHogProvider } from "posthog-js/react";
@@ -27,11 +28,13 @@ export function RootLayout() {
                 <ThemeProvider>
                     <OfflineBanner />
                     <DataFreshnessBanner />
-                    <Layout>
-                        <ErrorBoundary>
-                            <Outlet />
-                        </ErrorBoundary>
-                    </Layout>
+                    <LocationProvider>
+                        <Layout>
+                            <ErrorBoundary>
+                                <Outlet />
+                            </ErrorBoundary>
+                        </Layout>
+                    </LocationProvider>
                 </ThemeProvider>
             </PostHogProvider>
         </ErrorBoundary>
