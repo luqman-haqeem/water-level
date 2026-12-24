@@ -47,6 +47,14 @@ export function useSnapshot<T>(file: SnapshotFileName): SnapshotState<T> {
     return useSyncExternalStore(store.subscribe, store.getState, store.getState);
 }
 
+/** One file, confirmed current by the server, or null when that fails: never just the cached copy. */
+export async function loadCurrentSnapshot<T>(file: SnapshotFileName): Promise<T | null> {
+    const store = getSnapshotStore<T>(file);
+    await store.refresh();
+    const { data, error } = store.getState();
+    return error ? null : (data ?? null);
+}
+
 /** Refetch every started store (pull-to-refresh). */
 export async function refreshSnapshots(files?: SnapshotFileName[]): Promise<void> {
     const targets = files ? files.flatMap((f) => (stores.has(f) ? [stores.get(f)!] : [])) : [...stores.values()];

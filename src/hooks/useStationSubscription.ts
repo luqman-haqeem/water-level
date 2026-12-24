@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
     subscribeToStation,
     unsubscribeFromStation,
@@ -62,6 +62,15 @@ export function useStationSubscription({
     const [iosInstallOpen, setIosInstallOpen] = useState(false);
     const [permissionOpen, setPermissionOpen] = useState(false);
     const { toast } = useToast();
+
+    // The stored Subscriptions changed elsewhere: another tab, or the startup migration.
+    // Ignored mid-toggle, where the bell is showing the optimistic state.
+    useEffect(() => {
+        if (isLoading) return;
+        const refresh = () => setIsSubscribed(isSubscribedToStation(stationId) && canReceivePush());
+        window.addEventListener("storage", refresh);
+        return () => window.removeEventListener("storage", refresh);
+    }, [stationId, isLoading]);
 
     const subscribeOptimistically = async (): Promise<SubscribeResult> => {
         setIsLoading(true);

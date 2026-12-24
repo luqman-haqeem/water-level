@@ -1,13 +1,42 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import OneSignal from "react-onesignal";
-import { reconcileTagsWithLocalStorage } from "@/services/notificationService";
+import {
+    reconcileTagsWithLocalStorage,
+    UNKNOWN_STATION_NAME,
+    type SubscribedStation,
+} from "@/services/notificationService";
+import { loadCurrentSnapshot } from "@/hooks/useSnapshot";
+import { Button } from "@/components/ui/button";
+import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogHeader,
+    DialogTitle,
+} from "@/components/ui/dialog";
+import type { StationsSnapshot } from "../../convex/lib/snapshotContract";
 
 let oneSignalInitialized = false;
+
+const loadStations = async () =>
+    (await loadCurrentSnapshot<StationsSnapshot>("stations"))?.items ?? null;
+
+/** "Sg Klang, Sg Langat and 2 other stations", counting the ones whose name isn't known. */
+function describeStations(stations: SubscribedStation[]): string {
+    const names = [...new Set(stations.map((s) => s.name))].filter(
+        (name) => name !== UNKNOWN_STATION_NAME
+    );
+    const unnamed = stations.filter((s) => s.name === UNKNOWN_STATION_NAME).length;
+    if (unnamed === 0) return names.join(", ");
+    const count = `${unnamed} ${names.length > 0 ? "other " : ""}station${unnamed === 1 ? "" : "s"}`;
+    return names.length > 0 ? `${names.join(", ")} and ${count}` : count;
+}
 
 /**
  * OneSignalProvider initializes the OneSignal SDK once at app startup
  * and performs tag reconciliation to keep localStorage in sync with
- * the actual OneSignal device tags.
+ * the actual OneSignal device tags. If that removed Subscriptions, it asks
+ * the person to subscribe again.
  *
  * This must wrap (or be placed near) the app root so that the SDK is
  * ready before any StationCard bell icons attempt addTag/removeTag.
@@ -18,6 +47,7 @@ export default function OneSignalProvider({
     children: React.ReactNode;
 }) {
     const initAttempted = useRef(false);
+    const [removed, setRemoved] = useState<SubscribedStation[]>([]);
 
     useEffect(() => {
         if (oneSignalInitialized || initAttempted.current) return;
@@ -32,12 +62,12 @@ export default function OneSignalProvider({
         }
 
         OneSignal.init({ appId })
-            .then(() => {
+            .then(async () => {
                 oneSignalInitialized = true;
                 console.debug("[OneSignalProvider] OneSignal initialized");
 
                 // After successful init, reconcile tags with localStorage
-                reconcileTagsWithLocalStorage();
+                setRemoved(await reconcileTagsWithLocalStorage(loadStations));
             })
             .catch((error) => {
                 console.warn(
@@ -47,5 +77,25 @@ export default function OneSignalProvider({
             });
     }, []);
 
-    return <>{children}</>;
+    return (
+        <>
+            {children}
+            {/* A dialog, not a toast: the next toast would replace it, and nothing else
+                tells the person these Subscriptions are gone. */}
+            {removed.length > 0 && (
+                <Dialog open onOpenChange={(open) => !open && setRemoved([])}>
+                    <DialogContent>
+                        <DialogHeader>
+                            <DialogTitle>Please subscribe again</DialogTitle>
+                            <DialogDescription>
+                                Notifications for {describeStations(removed)} stopped working after an
+                                app update. Tap the bell on each station you want to hear about.
+                            </DialogDescription>
+                        </DialogHeader>
+                        <Button onClick={() => setRemoved([])}>OK</Button>
+                    </DialogContent>
+                </Dialog>
+            )}
+        </>
+    );
 }
