@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 vi.hoisted(() => {
@@ -68,6 +68,31 @@ describe("OneSignalProvider with pre-cutover Subscriptions (#143)", () => {
 
         await userEvent.click(screen.getByRole("button", { name: "OK" }));
         expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+
+    it("shows the message again after a reload until the person dismisses it", async () => {
+        vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ items: stations }))));
+        await startApp();
+        await screen.findByRole("dialog");
+
+        cleanup();
+        await startApp();
+        expect(await screen.findByText(/Sg Gone and 1 other station/)).toBeInTheDocument();
+        await userEvent.click(screen.getByRole("button", { name: "OK" }));
+
+        cleanup();
+        await startApp();
+        await screen.findByText("Bell on");
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+
+    it("says when several Stations share a removed Subscription's name", async () => {
+        const shared = [{ id: "170", station_name: "Sg Gone" }, { id: "171", station_name: "Sg Gone" }];
+        vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ items: shared }))));
+
+        await startApp();
+
+        expect(await screen.findByText(/Sg Gone \(2 stations have this name\)/)).toBeInTheDocument();
     });
 
     it("turns on the bell of a migrated Station that is already on screen", async () => {
