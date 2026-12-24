@@ -1,7 +1,11 @@
 import OneSignal from "react-onesignal";
 import { track } from "@/lib/analytics";
+import type { PublishedStation } from "../../convex/lib/snapshotContract";
 
 const STORAGE_KEY = "subscribed_stations";
+const TAG_PREFIX = "station_";
+/** Stored when a Subscription's Station name isn't known. Never a real Station's name. */
+export const UNKNOWN_STATION_NAME = "Unknown Station";
 
 export interface SubscribedStation {
     id: string;
@@ -29,7 +33,7 @@ export function getSubscribedStations(): SubscribedStation[] {
         if (Array.isArray(parsed) && parsed.length > 0 && typeof parsed[0] === "string") {
             const migrated: SubscribedStation[] = (parsed as string[]).map((id) => ({
                 id,
-                name: "Unknown Station",
+                name: UNKNOWN_STATION_NAME,
             }));
             // Persist the migrated format
             localStorage.setItem(STORAGE_KEY, JSON.stringify(migrated));
@@ -93,7 +97,7 @@ function removeStoredStation(stationId: string): void {
  */
 export async function subscribeToStation(
     stationId: string,
-    stationName: string = "Unknown Station",
+    stationName: string = UNKNOWN_STATION_NAME,
     district?: string
 ): Promise<SubscribeResult> {
     // Update localStorage first (optimistic)
@@ -133,7 +137,7 @@ export async function subscribeToStation(
         }
         if (prompted) track("permission_granted", { stationId });
 
-        await OneSignal.User.addTag(`station_${stationId}`, "true");
+        await OneSignal.User.addTag(`${TAG_PREFIX}${stationId}`, "true");
         if (!alreadyStored) track("station_watched", { stationId, district });
         return { permissionGranted: true };
     } catch (error) {
@@ -169,7 +173,7 @@ export async function unsubscribeFromStation(stationId: string): Promise<void> {
 
     // Try to sync with OneSignal
     try {
-        await OneSignal.User.removeTag(`station_${stationId}`);
+        await OneSignal.User.removeTag(`${TAG_PREFIX}${stationId}`);
     } catch (error) {
         // OneSignal not initialized or unavailable - localStorage is still updated
         console.warn(
@@ -177,6 +181,82 @@ export async function unsubscribeFromStation(stationId: string): Promise<void> {
             error
         );
     }
+}
+
+/** The Stations in the current Snapshot, or null when it can't be loaded. */
+export type LoadStations = () => Promise<Pick<PublishedStation, "id" | "station_name">[] | null>;
+
+/** JPS ids are numeric. Before the 2026-11-20 cutover, Subscriptions used Convex ids. */
+const isJpsId = (stationId: string) => /^\d+$/.test(stationId);
+
+/** Ids of the Stations this device is tagged with in OneSignal. */
+async function getTaggedStationIds(): Promise<string[]> {
+    const tags = await OneSignal.User.getTags();
+    return Object.entries(tags)
+        .filter(([key, value]) => key.startsWith(TAG_PREFIX) && value === "true")
+        .map(([key]) => key.slice(TAG_PREFIX.length));
+}
+
+/** Store tagged ids that localStorage is missing. OneSignal doesn't keep their names. */
+function storeMissingStations(stationIds: string[]): void {
+    const stations = getSubscribedStations();
+    const stored = new Set(stations.map((s) => s.id));
+    const missing = stationIds.filter((id) => !stored.has(id));
+    if (missing.length === 0) return;
+    saveSubscribedStations([
+        ...stations,
+        ...missing.map((id) => ({ id, name: UNKNOWN_STATION_NAME })),
+    ]);
+}
+
+/**
+ * Move Subscriptions made before the cutover, which no Notification can reach, to the
+ * JPS id of the one Station with the same name (#143). Those without exactly one match
+ * are removed and returned in `removed`.
+ *
+ * Only removes tags: the caller adds the new ones afterwards, so a device near
+ * OneSignal's tag limit has room for them. The old ids stay in localStorage until every
+ * old tag is gone, so an interrupted migration starts again next time.
+ *
+ * `done` is false when the Snapshot can't be loaded; nothing has changed then.
+ */
+async function migrateOldSubscriptions(
+    loadStations: LoadStations
+): Promise<{ done: boolean; removed: SubscribedStation[] }> {
+    const findOldIds = async () =>
+        [...new Set([...getSubscribedStationIds(), ...(await getTaggedStationIds())])].filter(
+            (id) => !isJpsId(id)
+        );
+
+    if ((await findOldIds()).length === 0) return { done: true, removed: [] };
+
+    // An empty list is no evidence that a Station is gone.
+    const published = await loadStations();
+    if (!published || published.length === 0) return { done: false, removed: [] };
+
+    // Read again: the person may have changed their Subscriptions during the load.
+    const oldIds = await findOldIds();
+    storeMissingStations(oldIds);
+    for (const id of oldIds) {
+        await OneSignal.User.removeTag(`${TAG_PREFIX}${id}`);
+    }
+
+    const stations = getSubscribedStations();
+    const kept = stations.filter((s) => isJpsId(s.id));
+    const removed: SubscribedStation[] = [];
+    for (const old of stations.filter((s) => !isJpsId(s.id))) {
+        const matches =
+            old.name === UNKNOWN_STATION_NAME
+                ? []
+                : published.filter((s) => s.station_name === old.name);
+        if (matches.length !== 1) {
+            removed.push(old);
+        } else if (!kept.some((s) => s.id === matches[0].id)) {
+            kept.push({ ...old, id: matches[0].id });
+        }
+    }
+    saveSubscribedStations(kept);
+    return { done: true, removed };
 }
 
 /**
@@ -188,40 +268,30 @@ export async function unsubscribeFromStation(stationId: string): Promise<void> {
  * OneSignal and merges them with localStorage to produce a consistent state.
  *
  * Strategy:
+ * - Subscriptions from before the cutover are first moved to JPS ids. If that
+ *   can't be done yet, nothing is reconciled, so old ids aren't copied around.
  * - Tags present in OneSignal but not in localStorage are added to localStorage
  *   (with a fallback name since OneSignal tags don't store the station name).
  * - Entries in localStorage that have no corresponding OneSignal tag get their
  *   tags re-added to OneSignal.
+ *
+ * @returns the Subscriptions that had to be removed, which the person must be told about
  */
-export async function reconcileTagsWithLocalStorage(): Promise<void> {
+export async function reconcileTagsWithLocalStorage(
+    loadStations: LoadStations
+): Promise<SubscribedStation[]> {
+    let removed: SubscribedStation[] = [];
     try {
-        const osTags = await OneSignal.User.getTags();
-        const localStations = getSubscribedStations();
-        const localIds = new Set(localStations.map((s) => s.id));
+        const migration = await migrateOldSubscriptions(loadStations);
+        if (!migration.done) return [];
+        removed = migration.removed;
 
-        let changed = false;
-
-        // Find tags in OneSignal that are not in localStorage and add them
-        for (const [key, value] of Object.entries(osTags)) {
-            if (key.startsWith("station_") && value === "true") {
-                const stationId = key.replace("station_", "");
-                if (!localIds.has(stationId)) {
-                    localStations.push({ id: stationId, name: "Unknown Station" });
-                    changed = true;
-                }
+        const taggedIds = await getTaggedStationIds();
+        storeMissingStations(taggedIds);
+        for (const id of getSubscribedStationIds()) {
+            if (!taggedIds.includes(id)) {
+                await OneSignal.User.addTag(`${TAG_PREFIX}${id}`, "true");
             }
-        }
-
-        // Find localStorage entries with no matching OneSignal tag and re-add them
-        for (const station of localStations) {
-            const tagKey = `station_${station.id}`;
-            if (!osTags[tagKey] || osTags[tagKey] !== "true") {
-                await OneSignal.User.addTag(tagKey, "true");
-            }
-        }
-
-        if (changed) {
-            saveSubscribedStations(localStations);
         }
     } catch (error) {
         console.warn(
@@ -229,4 +299,5 @@ export async function reconcileTagsWithLocalStorage(): Promise<void> {
             error
         );
     }
+    return removed;
 }

@@ -25,7 +25,9 @@ export function buildNotificationPayload(args: {
         app_id: args.appId,
         // One tag, no OR over merged duplicate ids as the Convex sender had: those were
         // Convex document ids, Stations are now keyed on the JPS id (one entry per JPS
-        // station, so no duplicates), and the old tags were cleared at cutover (#119).
+        // station, so no duplicates). Devices subscribed before the cutover may still carry
+        // the old tags, which match nothing here; the app moves them to JPS ids the next
+        // time it is opened (#143).
         filters: [
             { field: "tag" as const, key: `station_${args.stationId}`, value: "true", relation: "=" as const },
         ],

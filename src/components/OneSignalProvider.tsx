@@ -1,8 +1,38 @@
 import { useEffect, useRef } from "react";
 import OneSignal from "react-onesignal";
-import { reconcileTagsWithLocalStorage } from "@/services/notificationService";
+import {
+    reconcileTagsWithLocalStorage,
+    UNKNOWN_STATION_NAME,
+    type SubscribedStation,
+} from "@/services/notificationService";
+import { loadCurrentSnapshot } from "@/hooks/useSnapshot";
+import { toast } from "@/hooks/use-toast";
+import type { StationsSnapshot } from "../../convex/lib/snapshotContract";
 
 let oneSignalInitialized = false;
+
+const loadStations = async () =>
+    (await loadCurrentSnapshot<StationsSnapshot>("stations"))?.items ?? null;
+
+/** "Sg Klang, Sg Langat and 2 other stations", counting the ones whose name isn't known. */
+function describeStations(stations: SubscribedStation[]): string {
+    const names = [...new Set(stations.map((s) => s.name))].filter(
+        (name) => name !== UNKNOWN_STATION_NAME
+    );
+    const unnamed = stations.filter((s) => s.name === UNKNOWN_STATION_NAME).length;
+    if (unnamed === 0) return names.join(", ");
+    const count = `${unnamed} ${names.length > 0 ? "other " : ""}station${unnamed === 1 ? "" : "s"}`;
+    return names.length > 0 ? `${names.join(", ")} and ${count}` : count;
+}
+
+/** Stays until dismissed: nothing else tells the person these Subscriptions are gone. */
+function askToSubscribeAgain(removed: SubscribedStation[]): void {
+    toast({
+        title: "Please subscribe again",
+        description: `Notifications for ${describeStations(removed)} stopped working after an app update. Tap the bell on each station you want to hear about.`,
+        duration: Infinity,
+    });
+}
 
 /**
  * OneSignalProvider initializes the OneSignal SDK once at app startup
@@ -32,12 +62,13 @@ export default function OneSignalProvider({
         }
 
         OneSignal.init({ appId })
-            .then(() => {
+            .then(async () => {
                 oneSignalInitialized = true;
                 console.debug("[OneSignalProvider] OneSignal initialized");
 
                 // After successful init, reconcile tags with localStorage
-                reconcileTagsWithLocalStorage();
+                const removed = await reconcileTagsWithLocalStorage(loadStations);
+                if (removed.length > 0) askToSubscribeAgain(removed);
             })
             .catch((error) => {
                 console.warn(

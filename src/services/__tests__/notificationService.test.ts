@@ -390,43 +390,45 @@ describe("notificationService", () => {
     });
 
     describe("reconcileTagsWithLocalStorage", () => {
+        const noSnapshot = async () => null;
+
         it("adds OneSignal tags missing from localStorage", async () => {
             // OneSignal has a tag that localStorage does not
             mockGetTags.mockResolvedValue({
-                station_ABC123: "true",
-                station_DEF456: "true",
+                station_163: "true",
+                station_164: "true",
             });
 
-            await reconcileTagsWithLocalStorage();
+            await reconcileTagsWithLocalStorage(noSnapshot);
 
             const result = getSubscribedStations();
             expect(result).toEqual([
-                { id: "ABC123", name: "Unknown Station" },
-                { id: "DEF456", name: "Unknown Station" },
+                { id: "163", name: "Unknown Station" },
+                { id: "164", name: "Unknown Station" },
             ]);
         });
 
         it("re-adds OneSignal tags for localStorage entries missing from OneSignal", async () => {
             // localStorage has a station but OneSignal does not have the tag
-            await subscribeToStation("ABC123", "Test Station");
+            await subscribeToStation("163", "Test Station");
             vi.clearAllMocks();
             mockGetTags.mockResolvedValue({}); // No tags in OneSignal
 
-            await reconcileTagsWithLocalStorage();
+            await reconcileTagsWithLocalStorage(noSnapshot);
 
-            expect(mockAddTag).toHaveBeenCalledWith("station_ABC123", "true");
+            expect(mockAddTag).toHaveBeenCalledWith("station_163", "true");
         });
 
         it("does not duplicate entries when both sides are in sync", async () => {
-            await subscribeToStation("ABC123", "Test Station");
+            await subscribeToStation("163", "Test Station");
             vi.clearAllMocks();
-            mockGetTags.mockResolvedValue({ station_ABC123: "true" });
+            mockGetTags.mockResolvedValue({ station_163: "true" });
 
-            await reconcileTagsWithLocalStorage();
+            await reconcileTagsWithLocalStorage(noSnapshot);
 
             const result = getSubscribedStations();
             expect(
-                result.filter((s) => s.id === "ABC123")
+                result.filter((s) => s.id === "163")
             ).toHaveLength(1);
         });
 
@@ -434,11 +436,169 @@ describe("notificationService", () => {
             mockGetTags.mockRejectedValue(new Error("SDK not ready"));
 
             // Should not throw
-            await reconcileTagsWithLocalStorage();
+            await reconcileTagsWithLocalStorage(noSnapshot);
 
             // localStorage unchanged
             const result = getSubscribedStations();
             expect(result).toEqual([]);
+        });
+    });
+
+    describe("reconcileTagsWithLocalStorage with pre-cutover Subscriptions (#143)", () => {
+        const TAG_LIMIT = 6;
+        let tags: Record<string, string>;
+
+        /** A device whose tags behave like OneSignal's, rejecting tags over the limit. */
+        const givenDevice = (stored: unknown[], tagIds: string[]) => {
+            localStorage.setItem("subscribed_stations", JSON.stringify(stored));
+            tags = Object.fromEntries(tagIds.map((id) => [`station_${id}`, "true"]));
+        };
+
+        const published = [
+            { id: "161", station_name: "Sg Klang" },
+            { id: "162", station_name: "Sg Langat" },
+            { id: "163", station_name: "Sg Selangor" },
+            { id: "164", station_name: "Sg Buloh" },
+            { id: "165", station_name: "Sg Damansara" },
+            { id: "170", station_name: "Shared Name" },
+            { id: "171", station_name: "Shared Name" },
+            { id: "172", station_name: "Unknown Station" },
+        ];
+        const loadStations = async () => published;
+
+        beforeEach(() => {
+            tags = {};
+            mockGetTags.mockImplementation(async () => ({ ...tags }));
+            mockAddTag.mockImplementation(async (key: string, value: string) => {
+                if (!(key in tags) && Object.keys(tags).length >= TAG_LIMIT) {
+                    throw new Error("tag limit reached");
+                }
+                tags[key] = value;
+            });
+            mockRemoveTag.mockImplementation(async (key: string) => {
+                delete tags[key];
+            });
+        });
+
+        afterEach(() => {
+            mockGetTags.mockReset().mockResolvedValue({});
+            mockAddTag.mockReset().mockResolvedValue(undefined);
+            mockRemoveTag.mockReset().mockResolvedValue(undefined);
+        });
+
+        it("replaces an old id with the JPS id of the Station with the same name", async () => {
+            givenDevice([{ id: "kd7a", name: "Sg Selangor", subscribedAt: 5 }], ["kd7a"]);
+
+            const result = await reconcileTagsWithLocalStorage(loadStations);
+
+            expect(tags).toEqual({ station_163: "true" });
+            expect(getSubscribedStations()).toEqual([{ id: "163", name: "Sg Selangor", subscribedAt: 5 }]);
+            expect(result).toEqual([]);
+        });
+
+        it("migrates five old tags without going over the tag limit", async () => {
+            const names = published.slice(0, 5).map((s) => s.station_name);
+            const oldIds = names.map((_, i) => `kd7${i}`);
+            givenDevice(names.map((name, i) => ({ id: oldIds[i], name })), oldIds);
+
+            await reconcileTagsWithLocalStorage(loadStations);
+
+            const jpsIds = ["161", "162", "163", "164", "165"];
+            expect(Object.keys(tags).sort()).toEqual(jpsIds.map((id) => `station_${id}`));
+            expect(storedIds()).toEqual(jpsIds);
+        });
+
+        it.each([
+            ["has no usable name", "Unknown Station"],
+            ["matches no Station", "Sg Klan"],
+            ["matches more than one Station", "Shared Name"],
+        ])("removes and reports an entry that %s", async (_, name) => {
+            givenDevice([{ id: "kd7a", name }, { id: "161", name: "Sg Klang" }], ["kd7a", "161"]);
+
+            const removed = await reconcileTagsWithLocalStorage(loadStations);
+
+            expect(removed).toEqual([{ id: "kd7a", name }]);
+            expect(tags).toEqual({ station_161: "true" });
+            expect(storedIds()).toEqual(["161"]);
+        });
+
+        it("removes and reports an old tag that localStorage doesn't have", async () => {
+            givenDevice([], ["kd7a"]);
+
+            const removed = await reconcileTagsWithLocalStorage(loadStations);
+
+            expect(removed).toEqual([{ id: "kd7a", name: "Unknown Station" }]);
+            expect(tags).toEqual({});
+            expect(storedIds()).toEqual([]);
+        });
+
+        it("merges old entries for a Station that is already subscribed", async () => {
+            givenDevice(
+                [
+                    { id: "161", name: "Sg Klang" },
+                    { id: "kd7a", name: "Sg Klang" },
+                    { id: "kd7b", name: "Sg Klang" },
+                ],
+                ["161", "kd7a", "kd7b"]
+            );
+
+            const removed = await reconcileTagsWithLocalStorage(loadStations);
+
+            expect(removed).toEqual([]);
+            expect(tags).toEqual({ station_161: "true" });
+            expect(storedIds()).toEqual(["161"]);
+        });
+
+        it("changes nothing the second time", async () => {
+            givenDevice([{ id: "kd7a", name: "Sg Klang" }, { id: "kd7b", name: "Gone" }], ["kd7a", "kd7b"]);
+            await reconcileTagsWithLocalStorage(loadStations);
+            const stored = localStorage.getItem("subscribed_stations");
+            mockAddTag.mockClear();
+            mockRemoveTag.mockClear();
+
+            const removed = await reconcileTagsWithLocalStorage(loadStations);
+
+            expect(removed).toEqual([]);
+            expect(localStorage.getItem("subscribed_stations")).toBe(stored);
+            expect(mockAddTag).not.toHaveBeenCalled();
+            expect(mockRemoveTag).not.toHaveBeenCalled();
+        });
+
+        it.each([
+            ["can't be loaded", async () => null],
+            ["has no Stations", async () => []],
+        ])("changes nothing when the Snapshot %s", async (_, load) => {
+            givenDevice([{ id: "kd7a", name: "Sg Klang" }], ["kd7b"]);
+            const stored = localStorage.getItem("subscribed_stations");
+
+            const removed = await reconcileTagsWithLocalStorage(load);
+
+            expect(removed).toEqual([]);
+            expect(tags).toEqual({ station_kd7b: "true" });
+            expect(localStorage.getItem("subscribed_stations")).toBe(stored);
+        });
+
+        it("starts again next time when removing an old tag fails part-way", async () => {
+            givenDevice([{ id: "kd7a", name: "Sg Klang" }], ["kd7a", "kd7b"]);
+            mockRemoveTag.mockImplementationOnce(async (key: string) => {
+                delete tags[key];
+            });
+            mockRemoveTag.mockRejectedValueOnce(new Error("transient"));
+
+            expect(await reconcileTagsWithLocalStorage(loadStations)).toEqual([]);
+            const removed = await reconcileTagsWithLocalStorage(loadStations);
+
+            expect(removed).toEqual([{ id: "kd7b", name: "Unknown Station" }]);
+            expect(tags).toEqual({ station_161: "true" });
+        });
+
+        it("still reports removed entries when adding a new tag fails", async () => {
+            givenDevice([{ id: "kd7a", name: "Sg Klang" }, { id: "kd7b", name: "Gone" }], []);
+            mockAddTag.mockRejectedValueOnce(new Error("transient"));
+
+            const removed = await reconcileTagsWithLocalStorage(loadStations);
+
+            expect(removed).toEqual([{ id: "kd7b", name: "Gone" }]);
         });
     });
 });
