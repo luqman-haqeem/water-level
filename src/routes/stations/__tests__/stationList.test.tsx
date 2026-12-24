@@ -164,6 +164,21 @@ describe("Rate of Rise", () => {
         await detailOf("Cheras");
         expect(await screen.findByText("Rose 0.6 m in 45 min")).toBeInTheDocument();
     });
+
+    it.each(["/stations", "/stations/s-cheras"])("says when it ended if the current Reading is an unconfirmed jump (%s)", async (path) => {
+        const now = Date.now();
+        const at = (minutesAgo: number, currentLevel: number) => ({ timestamp: now - minutesAgo * 60_000, currentLevel });
+        trends = { "s-cheras": [at(60, 2), at(40, 3.1), at(20, 4.2)] };
+        const cheras = STATIONS[1].current_levels!;
+        const original = cheras.current_level;
+        cheras.current_level = 5.3;
+        try {
+            open(path);
+            expect(await screen.findAllByText("Rose 2.2 m in 40 min, up to 20 min ago")).toHaveLength(1);
+        } finally {
+            cheras.current_level = original;
+        }
+    });
 });
 
 describe("height above Danger on the detail page", () => {

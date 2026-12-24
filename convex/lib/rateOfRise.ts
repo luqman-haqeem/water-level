@@ -5,10 +5,10 @@
  * Pure, like `stationRules.ts`: callers pass `now` in; this module never reads the clock.
  */
 import type { TrendPoint } from "./snapshotContract";
-import { evaluateStation, type StationRulesInput } from "./stationRules";
+import { evaluateStation, isReadingStale, type StationRulesInput } from "./stationRules";
 
 const MIN = 60_000;
-/** The Reading compared against is the one closest to this long before the latest. */
+/** The Reading compared against is the one closest to this long before the end of the rise. */
 const TARGET_GAP_MS = 60 * MIN;
 const MIN_GAP_MS = 40 * MIN;
 const MAX_GAP_MS = 90 * MIN;
@@ -24,13 +24,20 @@ const JUMP_METRES = 1;
 export interface RateOfRise {
     metres: number;
     minutes: number;
+    /**
+     * Time of the Reading the rise was measured to, in ms. Earlier than the current
+     * Reading when that one is a jump up that nothing confirms yet.
+     */
+    endedAt: number;
 }
 
 type TrendReading = Pick<TrendPoint, "timestamp" | "currentLevel">;
 
 /**
- * How much the Station's current Reading rose since the one about an hour before it, or
- * null when there is no rise worth showing or we cannot tell.
+ * How much the Station rose over about an hour up to its current Reading, or null when
+ * there is no rise worth showing or we cannot tell. When the current Reading is an
+ * unconfirmed jump up, the rise is measured to the last confirmed one instead: a river
+ * climbing 1 m or more at every Reading would otherwise show nothing (#146).
  */
 export function rateOfRise(
     station: Pick<StationRulesInput, "station_status" | "current_levels">,
@@ -41,7 +48,7 @@ export function rateOfRise(
     if (!station.current_levels || isStale || isOffline) return null;
 
     // The Trend is a separate file, so it can be a publish behind or ahead of the Station.
-    // End at the Station's own Reading, the height shown beside this.
+    // Go by the Station's own Reading, the height shown beside this.
     const latest: TrendReading = {
         timestamp: Date.parse(station.current_levels.updated_at),
         currentLevel: station.current_levels.current_level,
@@ -51,17 +58,19 @@ export function rateOfRise(
     if (readings.length < MIN_READINGS) return null;
 
     const trusted = withoutUnconfirmedJumps(readings);
-    if (!trusted.includes(latest)) return null;
+    // The first Reading is always trusted, so there is an end. It is `latest` unless that jumped.
+    const end = trusted[trusted.length - 1];
+    if (latest.currentLevel < end.currentLevel || isReadingStale(end.timestamp, now)) return null;
 
-    const gap = (r: TrendReading) => latest.timestamp - r.timestamp;
+    const gap = (r: TrendReading) => end.timestamp - r.timestamp;
     const offTarget = (r: TrendReading) => Math.abs(gap(r) - TARGET_GAP_MS);
     const [base] = trusted
         .filter((r) => gap(r) >= MIN_GAP_MS && gap(r) <= MAX_GAP_MS)
         .sort((a, b) => offTarget(a) - offTarget(b));
     if (!base) return null;
 
-    const metres = metresBetween(base, latest);
-    return metres >= MIN_RISE_METRES ? { metres, minutes: gap(base) / MIN } : null;
+    const metres = metresBetween(base, end);
+    return metres >= MIN_RISE_METRES ? { metres, minutes: gap(base) / MIN, endedAt: end.timestamp } : null;
 }
 
 /**

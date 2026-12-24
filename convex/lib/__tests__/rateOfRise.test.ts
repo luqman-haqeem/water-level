@@ -107,4 +107,34 @@ describe("rateOfRise", () => {
             expect(measured([[65, 2], [35, 4.25], [5, 2.3]])).toEqual([0.3, 60]);
         });
     });
+
+    describe("when the latest Reading is an unconfirmed jump", () => {
+        it("up, measures the rise to the last confirmed Reading and says when that was", () => {
+            expect(rise([[60, 2], [40, 3.1], [20, 4.2], [0, 5.3]])).toEqual({
+                metres: 2.2, minutes: 40, endedAt: NOW - 20 * MIN,
+            });
+        });
+
+        it("picks the Reading closest to an hour before the last confirmed one", () => {
+            expect(measured([[100, 1.5], [80, 2], [60, 2.2], [20, 2.6], [0, 4]])).toEqual([0.6, 60]);
+            expect(rise([[59, 2], [40, 2.4], [20, 2.8], [0, 4]])).toBeNull();
+        });
+
+        it("up, is nothing when that jump is the only rise", () => {
+            expect(rise([[85, 2], [65, 2], [45, 2], [25, 2], [5, 4.25]])).toBeNull();
+        });
+
+        it("down, is nothing", () => {
+            expect(rise([[65, 2], [45, 2.3], [25, 2.6], [5, 1.5]])).toBeNull();
+        });
+
+        it("up, is nothing when the last confirmed Reading is Stale", () => {
+            expect(measured([[105, 2], [75, 2.3], [45, 2.6], [5, 4]])).toEqual([0.6, 60]);
+            expect(rise([[106, 2], [76, 2.3], [46, 2.6], [5, 4]])).toBeNull();
+        });
+    });
+
+    it("ends at the current Reading otherwise", () => {
+        expect(rise([[65, 2], [35, 2.3], [5, 2.6]])?.endedAt).toBe(NOW - 5 * MIN);
+    });
 });
