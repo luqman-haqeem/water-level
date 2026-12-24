@@ -96,3 +96,55 @@ describe("OneSignalProvider with pre-cutover Subscriptions (#143)", () => {
         expect(screen.queryByText("Please subscribe again")).not.toBeInTheDocument();
     });
 });
+
+describe("OneSignalProvider with more than 6 Subscriptions (#141)", () => {
+    const store = (ids: string[]) =>
+        localStorage.setItem(
+            "subscribed_stations",
+            JSON.stringify(ids.map((id) => ({ id, name: `Station ${id}` })))
+        );
+    const tagsFor = (ids: string[]) => Object.fromEntries(ids.map((id) => [`station_${id}`, "true"]));
+
+    beforeEach(() => localStorage.clear());
+
+    it("warns until 6 are left, all of them tagged", async () => {
+        store(["161", "162", "163", "164", "165", "166", "167", "168"]);
+        tags = tagsFor(["161", "162", "163", "164", "165", "166"]);
+
+        await startApp();
+
+        expect(await screen.findByRole("alert")).toHaveTextContent(
+            "You can watch up to 6 Stations, so some of these may not notify you. Remove 2 to fix this."
+        );
+        const removeFirst = () => userEvent.click(screen.getAllByRole("button", { name: "Unsubscribe" })[0]);
+        await removeFirst();
+        expect(await screen.findByText(/Remove 1 to fix this/)).toBeInTheDocument();
+        await removeFirst();
+
+        await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+        expect(tags).toEqual(tagsFor(["163", "164", "165", "166", "167", "168"]));
+    });
+
+    it("turns off the bell on screen when its Station is removed from the list", async () => {
+        store(["163", "161", "162", "164", "165", "166", "167"]);
+        tags = tagsFor(["163", "161", "162", "164", "165", "166"]);
+        await startApp();
+        await screen.findByRole("alert");
+        expect(screen.getByText("Bell on")).toBeInTheDocument();
+
+        await userEvent.click(screen.getAllByRole("button", { name: "Unsubscribe" })[0]);
+
+        expect(await screen.findByText("Bell off")).toBeInTheDocument();
+    });
+
+    it("says nothing with 6", async () => {
+        const six = ["161", "162", "163", "164", "165", "166"];
+        store(six);
+        tags = {};
+
+        await startApp();
+
+        await waitFor(() => expect(tags).toEqual(tagsFor(six)));
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+});

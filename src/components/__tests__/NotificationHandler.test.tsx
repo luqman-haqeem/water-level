@@ -6,6 +6,7 @@ const mockGetSubscribedStations = vi.fn().mockReturnValue([]);
 const mockUnsubscribeFromStation = vi.fn().mockResolvedValue(undefined);
 
 vi.mock("@/services/notificationService", () => ({
+    MAX_SUBSCRIPTIONS: 6,
     getSubscribedStations: () => mockGetSubscribedStations(),
     getSubscribedStationIds: () =>
         mockGetSubscribedStations().map((s: { id: string }) => s.id),

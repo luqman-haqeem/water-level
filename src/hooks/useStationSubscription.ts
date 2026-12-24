@@ -3,6 +3,8 @@ import {
     subscribeToStation,
     unsubscribeFromStation,
     isSubscribedToStation,
+    hasRoomForSubscription,
+    MAX_SUBSCRIPTIONS,
     type SubscribeResult,
 } from "@/services/notificationService";
 import { useToast } from "@/hooks/use-toast";
@@ -34,6 +36,11 @@ interface UseStationSubscriptionReturn {
 const BLOCKED_TOAST = {
     title: "Notifications blocked",
     description: "Notifications blocked \u2014 enable in browser settings",
+};
+
+const LIMIT_TOAST = {
+    title: "Subscription limit reached",
+    description: `You can watch up to ${MAX_SUBSCRIPTIONS} Stations. Remove one to add another.`,
 };
 
 const readPermission = (): NotificationPermission =>
@@ -106,6 +113,8 @@ export function useStationSubscription({
             }
         } else if (result.reason === "denied") {
             toast(BLOCKED_TOAST);
+        } else if (result.reason === "limit-reached") {
+            toast(LIMIT_TOAST);
         } else {
             toast({
                 title: "Notifications not turned on",
@@ -154,6 +163,11 @@ export function useStationSubscription({
         const permission = readPermission();
         if (permission === "denied") {
             toast(BLOCKED_TOAST);
+            return;
+        }
+        // Before asking for permission, so nobody grants it and is then refused.
+        if (!hasRoomForSubscription(stationId)) {
+            toast(LIMIT_TOAST);
             return;
         }
         if (permission === "default") {

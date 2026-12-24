@@ -6,11 +6,14 @@ import type { PushSupport } from "@/utils/pushSupport";
 const mockSubscribeToStation = vi.fn();
 const mockUnsubscribeFromStation = vi.fn();
 const mockIsSubscribedToStation = vi.fn();
+const mockHasRoomForSubscription = vi.fn();
 
 vi.mock("@/services/notificationService", () => ({
     subscribeToStation: (...args: unknown[]) => mockSubscribeToStation(...args),
     unsubscribeFromStation: (...args: unknown[]) => mockUnsubscribeFromStation(...args),
     isSubscribedToStation: (...args: unknown[]) => mockIsSubscribedToStation(...args),
+    hasRoomForSubscription: (...args: unknown[]) => mockHasRoomForSubscription(...args),
+    MAX_SUBSCRIPTIONS: 6,
 }));
 
 // jsdom has no push support; default to a device that can receive push
@@ -41,6 +44,11 @@ const BLOCKED_TOAST = {
     description: "Notifications blocked — enable in browser settings",
 };
 
+const LIMIT_TOAST = {
+    title: "Subscription limit reached",
+    description: "You can watch up to 6 Stations. Remove one to add another.",
+};
+
 const renderSubscription = (overrides: Partial<Input> = {}) =>
     renderHook(() => useStationSubscription({ ...STATION, ...overrides }));
 
@@ -54,6 +62,7 @@ describe("useStationSubscription", () => {
         mockCanReceivePush = true;
         setPermission("granted");
         mockIsSubscribedToStation.mockReturnValue(false);
+        mockHasRoomForSubscription.mockReturnValue(true);
         mockSubscribeToStation.mockResolvedValue({ permissionGranted: true });
         mockUnsubscribeFromStation.mockResolvedValue(undefined);
     });
@@ -244,6 +253,32 @@ describe("useStationSubscription", () => {
             expect(mockToast).toHaveBeenCalledExactlyOnceWith(
                 expect.objectContaining({ title: "🔔 Subscribed to Test Station" })
             );
+        });
+
+        it.each(["default", "granted"] as const)(
+            "refuses at the limit, without asking for permission, when permission is %s (#141)",
+            async (permission) => {
+                setPermission(permission);
+                mockHasRoomForSubscription.mockReturnValue(false);
+                const { result } = renderSubscription();
+
+                await act(async () => result.current.toggle());
+
+                expect(mockToast).toHaveBeenCalledExactlyOnceWith(LIMIT_TOAST);
+                expect(result.current.dialogProps.permissionOpen).toBe(false);
+                expect(mockSubscribeToStation).not.toHaveBeenCalled();
+                expect(result.current.isSubscribed).toBe(false);
+            }
+        );
+
+        it("reverts and explains the limit when the service refuses, e.g. after another tab subscribed", async () => {
+            mockSubscribeToStation.mockResolvedValue({ permissionGranted: false, reason: "limit-reached" });
+            const { result } = renderSubscription();
+
+            await act(async () => result.current.toggle());
+
+            expect(result.current.isSubscribed).toBe(false);
+            expect(mockToast).toHaveBeenCalledExactlyOnceWith(LIMIT_TOAST);
         });
 
         it("reverts and says notifications are blocked when the subscribe is denied", async () => {

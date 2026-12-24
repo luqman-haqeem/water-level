@@ -10,6 +10,8 @@ vi.mock("@/services/notificationService", () => ({
     subscribeToStation: (...args: unknown[]) => mockSubscribe(...args),
     unsubscribeFromStation: (...args: unknown[]) => mockUnsubscribe(...args),
     isSubscribedToStation: () => mockIsSubscribed,
+    hasRoomForSubscription: () => true,
+    MAX_SUBSCRIPTIONS: 6,
 }));
 
 // Mock MicroTrendChart to keep the Snapshot store out of these tests

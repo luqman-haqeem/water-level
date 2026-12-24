@@ -611,4 +611,118 @@ describe("notificationService", () => {
             expect(removed).toEqual([{ id: "kd7b", name: "Gone" }]);
         });
     });
+
+    describe("limit of 6 Subscriptions (#141)", () => {
+        /** What getTags lists, including tags the server rejected. */
+        let localTags: Record<string, string>;
+        /** The tags a Notification can actually reach. */
+        let serverTags: string[];
+
+        /** Like the SDK: every change sends all the tags, and OneSignal rejects them all if over 6. */
+        const send = () => {
+            const on = Object.keys(localTags).filter((key) => localTags[key] === "true");
+            if (on.length <= 6) serverTags = on;
+        };
+        const givenDevice = (storedStations: string[], tagged: string[], listed = tagged) => {
+            localStorage.setItem(
+                "subscribed_stations",
+                JSON.stringify(storedStations.map((id) => ({ id, name: `Station ${id}` })))
+            );
+            serverTags = tagged.map((id) => `station_${id}`);
+            localTags = Object.fromEntries(listed.map((id) => [`station_${id}`, "true"]));
+        };
+        const tagsOf = (ids: string[]) => ids.map((id) => `station_${id}`);
+        const loadStations = async () => null;
+
+        const SIX = ["101", "102", "103", "104", "105", "106"];
+        const SEVEN = [...SIX, "107"];
+        const EIGHT = [...SEVEN, "108"];
+
+        beforeEach(() => {
+            mockGetTags.mockImplementation(async () => ({ ...localTags }));
+            mockAddTag.mockImplementation(async (key: string, value: string) => {
+                localTags[key] = value;
+                send();
+            });
+            mockRemoveTag.mockImplementation(async (key: string) => {
+                localTags[key] = "";
+                send();
+            });
+        });
+
+        afterEach(() => {
+            mockGetTags.mockReset().mockResolvedValue({});
+            mockAddTag.mockReset().mockResolvedValue(undefined);
+            mockRemoveTag.mockReset().mockResolvedValue(undefined);
+        });
+
+        it("accepts a 6th and refuses a 7th without changing anything or asking for permission", async () => {
+            givenDevice(SIX.slice(0, 5), SIX.slice(0, 5));
+            expect(await subscribeToStation("106", "Sixth")).toEqual({ permissionGranted: true });
+            const stored = localStorage.getItem("subscribed_stations");
+            (await pushSubscription()).optedIn = false;
+            vi.clearAllMocks();
+
+            const result = await subscribeToStation("107", "Seventh");
+
+            expect(result).toEqual({ permissionGranted: false, reason: "limit-reached" });
+            expect(localStorage.getItem("subscribed_stations")).toBe(stored);
+            expect(serverTags).toEqual(tagsOf(SIX));
+            expect(mockAddTag).not.toHaveBeenCalled();
+            expect(mockOptIn).not.toHaveBeenCalled();
+            expect(mockTrack).not.toHaveBeenCalled();
+        });
+
+        it("lets another be added once one is removed", async () => {
+            givenDevice(SIX, SIX);
+
+            await unsubscribeFromStation("101");
+            const result = await subscribeToStation("107", "Seventh");
+
+            expect(result).toEqual({ permissionGranted: true });
+            expect(serverTags).toEqual(tagsOf(SEVEN.slice(1)));
+        });
+
+        it("still accepts a Station already stored when at the limit", async () => {
+            givenDevice(SIX, SIX);
+
+            expect(await subscribeToStation("106")).toEqual({ permissionGranted: true });
+        });
+
+        it("doesn't report success for a stored Station when over the limit, but keeps it", async () => {
+            givenDevice(SEVEN, SIX);
+
+            const result = await subscribeToStation("107");
+
+            expect(result).toEqual({ permissionGranted: false, reason: "limit-reached" });
+            expect(storedIds()).toEqual(SEVEN);
+        });
+
+        it("keeps every stored Subscription over the limit, and fills only the free tags", async () => {
+            givenDevice(EIGHT, SIX.slice(0, 4));
+
+            await reconcileTagsWithLocalStorage(loadStations);
+
+            expect(storedIds()).toEqual(EIGHT);
+            expect(serverTags).toEqual(tagsOf(SIX));
+
+            // With a 7th tag listed, OneSignal would reject this removal too.
+            await unsubscribeFromStation("101");
+            expect(serverTags).not.toContain("station_101");
+        });
+
+        it.each([
+            ["doesn't list the rejected tags", SIX],
+            ["still lists the rejected tags", EIGHT],
+        ])("tags all 6 that remain once back at the limit, when getTags %s", async (_, listed) => {
+            givenDevice(EIGHT, SIX, listed);
+
+            await unsubscribeFromStation("101");
+            await unsubscribeFromStation("102");
+
+            const remaining = EIGHT.slice(2);
+            expect(storedIds()).toEqual(remaining);
+            expect([...serverTags].sort()).toEqual(tagsOf(remaining));
+        });
+    });
 });
