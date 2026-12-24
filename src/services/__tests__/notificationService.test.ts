@@ -712,6 +712,29 @@ describe("notificationService", () => {
         });
 
         it.each([
+            ["the first 6", SIX],
+            ["none, because OneSignal rejected them all together", []],
+        ])("recovers a tag list already over the limit when the server has %s", async (_, onServer) => {
+            givenDevice(EIGHT, onServer, EIGHT);
+
+            await reconcileTagsWithLocalStorage(loadStations);
+            expect(storedIds()).toEqual(EIGHT);
+            expect(serverTags).toEqual(tagsOf(SIX));
+
+            await unsubscribeFromStation("101");
+            expect(serverTags).toEqual(tagsOf(SEVEN.slice(1)));
+        });
+
+        it("counts tags from before the cutover, not migrated yet, as used", async () => {
+            const old = ["kd7a", "kd7b", "kd7c", "kd7d"];
+            givenDevice([...old, "101", "102", "103", "104"], [...old, "101", "102"]);
+
+            await unsubscribeFromStation("101");
+
+            expect(serverTags).toEqual(tagsOf([...old, "102", "103"]));
+        });
+
+        it.each([
             ["doesn't list the rejected tags", SIX],
             ["still lists the rejected tags", EIGHT],
         ])("tags all 6 that remain once back at the limit, when getTags %s", async (_, listed) => {

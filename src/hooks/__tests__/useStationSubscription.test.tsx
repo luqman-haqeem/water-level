@@ -255,7 +255,7 @@ describe("useStationSubscription", () => {
             );
         });
 
-        it.each(["default", "granted"] as const)(
+        it.each(["default", "granted", "denied"] as const)(
             "refuses at the limit, without asking for permission, when permission is %s (#141)",
             async (permission) => {
                 setPermission(permission);

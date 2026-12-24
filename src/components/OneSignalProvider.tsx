@@ -73,14 +73,15 @@ export default function OneSignalProvider({
 
                 // After successful init, reconcile tags with localStorage
                 setRemoved(await reconcileTagsWithLocalStorage(loadStations));
-                setOverLimit(getSubscribedStationIds().length > MAX_SUBSCRIPTIONS);
             })
             .catch((error) => {
                 console.warn(
                     "[OneSignalProvider] OneSignal init failed:",
                     error
                 );
-            });
+            })
+            // Even if OneSignal failed. After reconciling, which can change the count.
+            .finally(() => setOverLimit(getSubscribedStationIds().length > MAX_SUBSCRIPTIONS));
     }, []);
 
     return (

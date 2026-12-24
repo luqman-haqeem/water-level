@@ -7,9 +7,10 @@ vi.hoisted(() => {
 });
 
 let tags: Record<string, string> = {};
+let init = async () => {};
 vi.mock("react-onesignal", () => ({
     default: {
-        init: async () => {},
+        init: () => init(),
         User: {
             getTags: () => ({ ...tags }),
             addTag: (key: string, value: string) => void (tags[key] = value),
@@ -106,6 +107,9 @@ describe("OneSignalProvider with more than 6 Subscriptions (#141)", () => {
     const tagsFor = (ids: string[]) => Object.fromEntries(ids.map((id) => [`station_${id}`, "true"]));
 
     beforeEach(() => localStorage.clear());
+    afterEach(() => {
+        init = async () => {};
+    });
 
     it("warns until 6 are left, all of them tagged", async () => {
         store(["161", "162", "163", "164", "165", "166", "167", "168"]);
@@ -135,6 +139,17 @@ describe("OneSignalProvider with more than 6 Subscriptions (#141)", () => {
         await userEvent.click(screen.getAllByRole("button", { name: "Unsubscribe" })[0]);
 
         expect(await screen.findByText("Bell off")).toBeInTheDocument();
+    });
+
+    it("still warns when OneSignal can't start", async () => {
+        store(["161", "162", "163", "164", "165", "166", "167"]);
+        init = async () => {
+            throw new Error("blocked");
+        };
+
+        await startApp();
+
+        expect(await screen.findByRole("alert")).toHaveTextContent("Remove 1 to fix this.");
     });
 
     it("says nothing with 6", async () => {

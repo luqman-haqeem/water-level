@@ -104,7 +104,7 @@ function removeStoredStation(stationId: string): void {
  * On first subscribe, also opts in to push notifications if not already opted in.
  *
  * Success is only reported once a push subscription actually exists. Any
- * failure rolls localStorage back, so "My Stations" never lists a station
+ * failure rolls localStorage back, so "My Stations" never gains a station
  * that cannot alert this device. Over the limit, nothing is changed or asked.
  *
  * @param stationId - The station's JPS id
@@ -196,7 +196,7 @@ export async function unsubscribeFromStation(stationId: string): Promise<void> {
     try {
         await OneSignal.User.removeTag(`${TAG_PREFIX}${stationId}`);
         if (stations.length > MAX_SUBSCRIPTIONS) {
-            await addMissingTags(await getTaggedStationIds());
+            await fillTagsToLimit();
         }
     } catch (error) {
         // OneSignal not initialized or unavailable - localStorage is still updated
@@ -222,15 +222,19 @@ async function getTaggedStationIds(): Promise<string[]> {
 }
 
 /**
- * Tag the stored Subscriptions that aren't tagged yet, up to the limit. Going over it is
- * worse than leaving some out: the SDK sends every tag with each change, so OneSignal
- * would then reject later changes too, removals included.
+ * Tag the stored Subscriptions that aren't tagged yet, up to the limit, and untag any
+ * beyond it. The SDK sends every tag with each change, so while it lists more than 6,
+ * OneSignal rejects every change, removals included. The latest listed are untagged, as
+ * they are the ones OneSignal rejected. The stored Subscriptions stay as they are.
  */
-async function addMissingTags(taggedIds: string[]): Promise<void> {
-    const storedIds = getSubscribedStationIds().filter(isJpsId);
-    const missing = storedIds.filter((id) => !taggedIds.includes(id));
-    const free = MAX_SUBSCRIPTIONS - (storedIds.length - missing.length);
-    for (const id of missing.slice(0, Math.max(0, free))) {
+async function fillTagsToLimit(): Promise<void> {
+    const taggedIds = await getTaggedStationIds();
+    for (const id of taggedIds.slice(MAX_SUBSCRIPTIONS)) {
+        await OneSignal.User.removeTag(`${TAG_PREFIX}${id}`);
+    }
+    const free = Math.max(0, MAX_SUBSCRIPTIONS - taggedIds.length);
+    const missing = getSubscribedStationIds().filter((id) => isJpsId(id) && !taggedIds.includes(id));
+    for (const id of missing.slice(0, free)) {
         await OneSignal.User.addTag(`${TAG_PREFIX}${id}`, "true");
     }
 }
@@ -326,10 +330,9 @@ export async function reconcileTagsWithLocalStorage(
         if (!migration.done) return [];
         removed = migration.removed;
 
-        const taggedIds = await getTaggedStationIds();
         // The SDK only queues removeTag, so an old tag may still be listed here.
-        storeMissingStations(taggedIds.filter(isJpsId));
-        await addMissingTags(taggedIds);
+        storeMissingStations((await getTaggedStationIds()).filter(isJpsId));
+        await fillTagsToLimit();
     } catch (error) {
         console.warn(
             "[notificationService] Tag reconciliation failed:",

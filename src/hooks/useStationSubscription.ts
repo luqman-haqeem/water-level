@@ -159,15 +159,16 @@ export function useStationSubscription({
             return;
         }
 
+        // Before anything about permission, so nobody grants it and is then refused.
+        if (!hasRoomForSubscription(stationId)) {
+            toast(LIMIT_TOAST);
+            return;
+        }
+
         // Read again at click time: the visitor may have changed it since the last render.
         const permission = readPermission();
         if (permission === "denied") {
             toast(BLOCKED_TOAST);
-            return;
-        }
-        // Before asking for permission, so nobody grants it and is then refused.
-        if (!hasRoomForSubscription(stationId)) {
-            toast(LIMIT_TOAST);
             return;
         }
         if (permission === "default") {
