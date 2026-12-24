@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { cycleConfigFromEnv, describeCycle, runPublishCycle, type CycleConfig, type CyclePorts, type CycleResult } from "../publishCycle";
-import { JSON_CACHE_CONTROL, SNAPSHOT_KEYS } from "../shared";
+import { JSON_CACHE_CONTROL, SNAPSHOT_KEYS, type PublishedStation } from "../shared";
 import { SYNC_STATE_KEY, type SyncStateRow } from "../syncState";
 import { COORDINATES_REFRESH_INTERVAL_MS } from "../districtPlan";
 import { HISTORY_CACHE_CONTROL } from "../history";
@@ -89,7 +89,7 @@ function harness(w: JpsWorld = world(), config: CycleConfig = PRIMARY, seed: Rec
             };
             return runPublishCycle(ports);
         },
-        stations: () => snapshot.json(SNAPSHOT_KEYS.stations)?.items as Array<Record<string, any>>,
+        stations: () => snapshot.json(SNAPSHOT_KEYS.stations)?.items as PublishedStation[],
         byId: () => Object.fromEntries(h.stations().map((s) => [s.id, s])),
         meta: () => snapshot.json(SNAPSHOT_KEYS.meta),
         syncState: () => JSON.parse(state.values.get(SYNC_STATE_KEY)!.value) as SyncStateRow,
@@ -278,7 +278,7 @@ describe("change detection", () => {
         await h.cycle();
         advance(w, NOW + 15 * MIN, { 1: 5 });
         expect((await h.cycle(NOW + 15 * MIN)).outcome).toBe("published");
-        expect(h.byId()["101"].current_levels.current_level).toBe(5);
+        expect(h.byId()["101"].current_levels?.current_level).toBe(5);
     });
 });
 
@@ -335,8 +335,8 @@ describe.each([
         const result = await h.cycle(NOW + 15 * MIN);
 
         expect(result).toMatchObject({ outcome: "published", stationsCount: 2, failedDistricts: ["D2"] });
-        expect(h.byId()["101"].current_levels.current_level).toBe(1.5);
-        expect(h.byId()["201"].current_levels.current_level).toBe(4.32); // last good reading
+        expect(h.byId()["101"].current_levels?.current_level).toBe(1.5);
+        expect(h.byId()["201"].current_levels?.current_level).toBe(4.32); // last good reading
         expect(h.byId()["201"].latitude).toBe(3.2);
     });
 
@@ -353,7 +353,7 @@ describe.each([
         w.districts![2] = new Error("522");
         await h.cycle(NOW + 15 * MIN);
 
-        expect(h.byId()["201"].cameras.captured_at).toBe("2026-09-05T12:14:00.000Z");
+        expect(h.byId()["201"].cameras?.captured_at).toBe("2026-09-05T12:14:00.000Z");
     });
 
     it("writes the same meta.json as the other publisher, apart from `publisher`", async () => {
