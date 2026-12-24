@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import OneSignal from "react-onesignal";
 import {
+    clearRemovedSubscriptions,
+    getRemovedSubscriptions,
     getSubscribedStationIds,
     MAX_SUBSCRIPTIONS,
     reconcileTagsWithLocalStorage,
     UNKNOWN_STATION_NAME,
-    type SubscribedStation,
+    type RemovedSubscription,
 } from "@/services/notificationService";
 import { loadCurrentSnapshot } from "@/hooks/useSnapshot";
 import NotificationHandler from "@/components/NotificationHandler";
@@ -25,14 +27,17 @@ const loadStations = async () =>
     (await loadCurrentSnapshot<StationsSnapshot>("stations"))?.items ?? null;
 
 /** "Sg Klang, Sg Langat and 2 other stations", counting the ones whose name isn't known. */
-function describeStations(stations: SubscribedStation[]): string {
-    const names = [...new Set(stations.map((s) => s.name))].filter(
-        (name) => name !== UNKNOWN_STATION_NAME
-    );
-    const unnamed = stations.filter((s) => s.name === UNKNOWN_STATION_NAME).length;
-    if (unnamed === 0) return names.join(", ");
-    const count = `${unnamed} ${names.length > 0 ? "other " : ""}station${unnamed === 1 ? "" : "s"}`;
-    return names.length > 0 ? `${names.join(", ")} and ${count}` : count;
+function describeStations(removed: RemovedSubscription[]): string {
+    const labels = removed
+        .filter((s) => s.name !== UNKNOWN_STATION_NAME)
+        .map(({ name, stationsWithName }) =>
+            stationsWithName > 1 ? `${name} (${stationsWithName} stations have this name)` : name
+        );
+    const names = [...new Set(labels)].join(", ");
+    const unnamed = removed.filter((s) => s.name === UNKNOWN_STATION_NAME).length;
+    if (unnamed === 0) return names;
+    const count = `${unnamed} ${names ? "other " : ""}station${unnamed === 1 ? "" : "s"}`;
+    return names ? `${names} and ${count}` : count;
 }
 
 /**
@@ -51,8 +56,12 @@ export default function OneSignalProvider({
     children: React.ReactNode;
 }) {
     const initAttempted = useRef(false);
-    const [removed, setRemoved] = useState<SubscribedStation[]>([]);
+    const [removed, setRemoved] = useState<RemovedSubscription[]>(getRemovedSubscriptions);
     const [overLimit, setOverLimit] = useState(false);
+    const dismiss = () => {
+        clearRemovedSubscriptions();
+        setRemoved([]);
+    };
 
     useEffect(() => {
         if (oneSignalInitialized || initAttempted.current) return;
@@ -72,7 +81,8 @@ export default function OneSignalProvider({
                 console.debug("[OneSignalProvider] OneSignal initialized");
 
                 // After successful init, reconcile tags with localStorage
-                setRemoved(await reconcileTagsWithLocalStorage(loadStations));
+                await reconcileTagsWithLocalStorage(loadStations);
+                setRemoved(getRemovedSubscriptions());
             })
             .catch((error) => {
                 console.warn(
@@ -88,10 +98,11 @@ export default function OneSignalProvider({
         <>
             {children}
             {/* A dialog, not a toast: the next toast would replace it, and nothing else
-                tells the person these Subscriptions are gone. */}
+                tells the person these Subscriptions are gone. Shown on every start until dismissed. */}
             {removed.length > 0 && (
-                <Dialog open onOpenChange={(open) => !open && setRemoved([])}>
-                    <DialogContent>
+                <Dialog open onOpenChange={(open) => !open && dismiss()}>
+                    {/* A stray tap outside must not clear the only record of these. */}
+                    <DialogContent onInteractOutside={(event) => event.preventDefault()}>
                         <DialogHeader>
                             <DialogTitle>Please subscribe again</DialogTitle>
                             <DialogDescription>
@@ -99,7 +110,7 @@ export default function OneSignalProvider({
                                 app update. Tap the bell on each station you want to hear about.
                             </DialogDescription>
                         </DialogHeader>
-                        <Button onClick={() => setRemoved([])}>OK</Button>
+                        <Button onClick={dismiss}>OK</Button>
                     </DialogContent>
                 </Dialog>
             )}
