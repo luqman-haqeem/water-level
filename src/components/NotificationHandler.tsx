@@ -26,9 +26,11 @@ export default function NotificationHandler({
     const [stations, setStations] = useState<SubscribedStation[]>([]);
 
     useEffect(() => {
-        if (open) {
-            setStations(getSubscribedStations());
-        }
+        if (!open) return;
+        const refresh = () => setStations(getSubscribedStations());
+        refresh();
+        window.addEventListener("storage", refresh);
+        return () => window.removeEventListener("storage", refresh);
     }, [open]);
 
     const handleUnsubscribe = async (stationId: string) => {

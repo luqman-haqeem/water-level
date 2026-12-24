@@ -166,6 +166,18 @@ describe("OneSignalProvider with more than 6 Subscriptions (#141)", () => {
         expect(await screen.findByText("Bell off")).toBeInTheDocument();
     });
 
+    it("updates the open list when a Station is removed elsewhere", async () => {
+        store(["161", "162", "163", "164", "165", "166", "167"]);
+        await startApp();
+        await screen.findByRole("alert");
+
+        store(["162", "163", "164", "165", "166", "167"]);
+        window.dispatchEvent(new Event("storage"));
+
+        await waitFor(() => expect(screen.queryByText("Station 161")).not.toBeInTheDocument());
+        expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
+
     it("still warns when OneSignal can't start", async () => {
         store(["161", "162", "163", "164", "165", "166", "167"]);
         init = async () => {

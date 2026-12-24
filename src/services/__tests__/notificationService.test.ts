@@ -792,5 +792,56 @@ describe("notificationService", () => {
             expect(storedIds()).toEqual(remaining);
             expect([...serverTags].sort()).toEqual(tagsOf(remaining));
         });
+
+        it("doesn't bring back Stations removed while OneSignal was blocked", async () => {
+            givenDevice(EIGHT, SIX);
+            mockRemoveTag.mockRejectedValueOnce(new Error("blocked"));
+            await unsubscribeFromStation("101");
+            mockRemoveTag.mockRejectedValueOnce(new Error("blocked"));
+            await unsubscribeFromStation("102");
+
+            await reconcileTagsWithLocalStorage(loadStations);
+
+            expect(storedIds()).toEqual(EIGHT.slice(2));
+            expect([...serverTags].sort()).toEqual(tagsOf(EIGHT.slice(2)));
+        });
+
+        it("untags a removed Station that the SDK lists again", async () => {
+            // When a request ends, the SDK puts back the tags that request sent, undoing
+            // newer changes. Another open tab also keeps its own, older list.
+            givenDevice(SIX, SIX);
+            await unsubscribeFromStation("101");
+            localTags.station_101 = "true";
+
+            await unsubscribeFromStation("102");
+            expect(serverTags).toEqual(tagsOf(SIX.slice(2)));
+
+            localTags.station_101 = "true";
+            localTags.station_102 = "true";
+            expect(await subscribeToStation("107")).toEqual({ permissionGranted: true });
+            expect(serverTags).toEqual(tagsOf(SEVEN.slice(2)));
+        });
+
+        it("keeps a Station that was removed and then subscribed to again", async () => {
+            givenDevice(["101"], ["101"]);
+            await unsubscribeFromStation("101");
+            await subscribeToStation("101");
+            localStorage.removeItem("subscribed_stations");
+
+            await reconcileTagsWithLocalStorage(loadStations);
+
+            expect(storedIds()).toEqual(["101"]);
+        });
+
+        it("refuses a 7th tag when localStorage lost the 6 Subscriptions, and restores them", async () => {
+            givenDevice([], SIX);
+
+            const result = await subscribeToStation("107");
+
+            expect(result).toEqual({ permissionGranted: false, reason: "limit-reached" });
+            expect(storedIds()).toEqual(SIX);
+            expect(serverTags).toEqual(tagsOf(SIX));
+            expect(mockOptIn).not.toHaveBeenCalled();
+        });
     });
 });

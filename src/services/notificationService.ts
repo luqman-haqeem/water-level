@@ -137,6 +137,16 @@ export async function subscribeToStation(
     const prompted = permissionBefore === "default";
 
     try {
+        // Tags whose Subscriptions localStorage lost still use up the limit. Store them
+        // again, so the person can see what to remove.
+        const taggedIds = await untagUnsubscribed();
+        if (taggedIds.filter((id) => id !== stationId).length >= MAX_SUBSCRIPTIONS) {
+            const result = fail("limit-reached");
+            storeMissingStations(taggedIds.filter(isJpsId));
+            window.dispatchEvent(new Event("storage"));
+            return result;
+        }
+
         // Opt in to push if not already opted in
         if (!OneSignal.User.PushSubscription.optedIn) {
             if (prompted) track("permission_requested", { stationId });
@@ -158,6 +168,7 @@ export async function subscribeToStation(
         if (prompted) track("permission_granted", { stationId });
 
         await OneSignal.User.addTag(`${TAG_PREFIX}${stationId}`, "true");
+        forgetUnsubscribed(stationId);
         if (!alreadyStored) track("station_watched", { stationId, district });
         return { permissionGranted: true };
     } catch (error) {
@@ -181,6 +192,7 @@ export async function unsubscribeFromStation(stationId: string): Promise<void> {
     const entry = stations.find((s) => s.id === stationId);
     const filtered = stations.filter((s) => s.id !== stationId);
     saveSubscribedStations(filtered);
+    rememberUnsubscribed(stationId);
 
     if (entry) {
         track("station_unwatched", {
@@ -195,6 +207,7 @@ export async function unsubscribeFromStation(stationId: string): Promise<void> {
     // Try to sync with OneSignal
     try {
         await OneSignal.User.removeTag(`${TAG_PREFIX}${stationId}`);
+        await untagUnsubscribed();
         if (stations.length > MAX_SUBSCRIPTIONS) {
             await fillTagsToLimit();
         }
@@ -219,6 +232,36 @@ async function getTaggedStationIds(): Promise<string[]> {
     return Object.entries(tags)
         .filter(([key, value]) => key.startsWith(TAG_PREFIX) && value === "true")
         .map(([key]) => key.slice(TAG_PREFIX.length));
+}
+
+const UNSUBSCRIBED_KEY = "unsubscribed_station_ids";
+
+function rememberUnsubscribed(stationId: string): void {
+    const ids = new Set([...readStoredList<string>(UNSUBSCRIBED_KEY), stationId]);
+    localStorage.setItem(UNSUBSCRIBED_KEY, JSON.stringify([...ids]));
+}
+
+function forgetUnsubscribed(stationId: string): void {
+    const ids = readStoredList<string>(UNSUBSCRIBED_KEY).filter((id) => id !== stationId);
+    localStorage.setItem(UNSUBSCRIBED_KEY, JSON.stringify(ids));
+}
+
+/**
+ * Untag Stations the person unsubscribed from that are still listed, and return the ids
+ * that stay tagged. A removed tag can come back: OneSignal may have been blocked at the
+ * time, another tab's SDK keeps its own list, and the SDK restores an older list when a
+ * request ends. Without this it would take up a slot, or return as a Subscription.
+ */
+async function untagUnsubscribed(): Promise<string[]> {
+    const taggedIds = await getTaggedStationIds();
+    const stored = getSubscribedStationIds();
+    const unsubscribed = readStoredList<string>(UNSUBSCRIBED_KEY).filter(
+        (id) => !stored.includes(id)
+    );
+    for (const id of taggedIds.filter((id) => unsubscribed.includes(id))) {
+        await OneSignal.User.removeTag(`${TAG_PREFIX}${id}`);
+    }
+    return taggedIds.filter((id) => !unsubscribed.includes(id));
 }
 
 /**
@@ -379,6 +422,8 @@ export async function reconcileTagsWithLocalStorage(
     loadStations: LoadStations
 ): Promise<void> {
     try {
+        // First, so nothing below takes a leftover tag for a Subscription.
+        await untagUnsubscribed();
         await migrateOldSubscriptions(loadStations);
 
         storeMissingStations((await getTaggedStationIds()).filter(isJpsId));
