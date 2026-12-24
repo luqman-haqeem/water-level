@@ -209,56 +209,110 @@ function storeMissingStations(stationIds: string[]): void {
     ]);
 }
 
+/** A Subscription the migration had to drop. */
+export interface RemovedSubscription {
+    id: string;
+    name: string;
+    /** How many published Stations have this name: none, or too many to choose from. */
+    stationsWithName: number;
+}
+
+const REMOVED_KEY = "removed_subscriptions";
+const MIGRATED_KEY = "migrated_subscription_ids";
+
+function readStoredList<T>(key: string): T[] {
+    try {
+        const parsed: unknown = JSON.parse(localStorage.getItem(key) ?? "[]");
+        return Array.isArray(parsed) ? parsed : [];
+    } catch {
+        return [];
+    }
+}
+
+/** Subscriptions the migration dropped and the person hasn't acknowledged yet. */
+export function getRemovedSubscriptions(): RemovedSubscription[] {
+    return readStoredList<RemovedSubscription>(REMOVED_KEY);
+}
+
+/** Call only once the person has dismissed the message about them. */
+export function clearRemovedSubscriptions(): void {
+    localStorage.removeItem(REMOVED_KEY);
+}
+
 /**
  * Move Subscriptions made before the cutover, which no Notification can reach, to the
  * JPS id of the one Station with the same name (#143). Those without exactly one match
- * are removed and returned in `removed`.
+ * are removed and kept in `getRemovedSubscriptions()` until the person has been told.
  *
  * Only removes tags: the caller adds the new ones afterwards, so a device near
  * OneSignal's tag limit has room for them. The old ids stay in localStorage until every
  * removal is requested, so an interrupted migration starts again next time.
  *
- * `done` is false when the Snapshot can't be loaded; nothing has changed then.
+ * Changes no Subscription when the Snapshot can't be loaded.
  */
-async function migrateOldSubscriptions(
-    loadStations: LoadStations
-): Promise<{ done: boolean; removed: SubscribedStation[] }> {
-    const findOldIds = async () =>
-        [...new Set([...getSubscribedStationIds(), ...(await getTaggedStationIds())])].filter(
-            (id) => !isJpsId(id)
-        );
+async function migrateOldSubscriptions(loadStations: LoadStations): Promise<void> {
+    const oldTaggedIds = async () => (await getTaggedStationIds()).filter((id) => !isJpsId(id));
+    // An id already migrated can still be tagged: OneSignal may not have applied the
+    // removal, or another tab did the migration. It is not a lost Subscription.
+    const findPendingIds = async () => {
+        const migrated = readStoredList<string>(MIGRATED_KEY);
+        const stored = getSubscribedStationIds().filter((id) => !isJpsId(id));
+        const taggedOnly = (await oldTaggedIds()).filter((id) => !migrated.includes(id));
+        return [...new Set([...stored, ...taggedOnly])];
+    };
 
-    if ((await findOldIds()).length === 0) return { done: true, removed: [] };
+    if ((await findPendingIds()).length > 0) {
+        // An empty list is no evidence that a Station is gone.
+        const published = await loadStations();
+        if (!published || published.length === 0) return;
 
-    // An empty list is no evidence that a Station is gone.
-    const published = await loadStations();
-    if (!published || published.length === 0) return { done: false, removed: [] };
+        // Read again: the person or another tab may have changed them during the load.
+        const pendingIds = await findPendingIds();
+        storeMissingStations(pendingIds);
+        for (const id of pendingIds) {
+            await OneSignal.User.removeTag(`${TAG_PREFIX}${id}`);
+        }
+        moveStoredSubscriptions(published);
+    }
 
-    // Read again: the person may have changed their Subscriptions during the load.
-    const oldIds = await findOldIds();
-    storeMissingStations(oldIds);
-    for (const id of oldIds) {
+    for (const id of await oldTaggedIds()) {
         await OneSignal.User.removeTag(`${TAG_PREFIX}${id}`);
     }
+}
 
+/** The localStorage half of the migration, in one step so no other code runs between. */
+function moveStoredSubscriptions(
+    published: Pick<PublishedStation, "id" | "station_name">[]
+): void {
     const stations = getSubscribedStations();
     const kept = stations.filter((s) => isJpsId(s.id));
-    const removed: SubscribedStation[] = [];
-    for (const old of stations.filter((s) => !isJpsId(s.id))) {
+    const old = stations.filter((s) => !isJpsId(s.id));
+    if (old.length === 0) return;
+
+    const removed: RemovedSubscription[] = [];
+    for (const entry of old) {
         const matches =
-            old.name === UNKNOWN_STATION_NAME
+            entry.name === UNKNOWN_STATION_NAME
                 ? []
-                : published.filter((s) => s.station_name === old.name);
+                : published.filter((s) => s.station_name === entry.name);
         if (matches.length !== 1) {
-            removed.push(old);
+            removed.push({ id: entry.id, name: entry.name, stationsWithName: matches.length });
         } else if (!kept.some((s) => s.id === matches[0].id)) {
-            kept.push({ ...old, id: matches[0].id });
+            kept.push({ ...entry, id: matches[0].id });
         }
     }
+
+    // The message goes first: if the app closes in between, it is written again.
+    if (removed.length > 0) {
+        const ids = new Set(removed.map((r) => r.id));
+        const earlier = getRemovedSubscriptions().filter((r) => !ids.has(r.id));
+        localStorage.setItem(REMOVED_KEY, JSON.stringify([...earlier, ...removed]));
+    }
+    const migrated = new Set([...readStoredList<string>(MIGRATED_KEY), ...old.map((s) => s.id)]);
+    localStorage.setItem(MIGRATED_KEY, JSON.stringify([...migrated]));
     saveSubscribedStations(kept);
     // Browsers only send this to other tabs; bells already on screen here need it too.
     window.dispatchEvent(new Event("storage"));
-    return { done: true, removed };
 }
 
 /**
@@ -270,28 +324,24 @@ async function migrateOldSubscriptions(
  * OneSignal and merges them with localStorage to produce a consistent state.
  *
  * Strategy:
- * - Subscriptions from before the cutover are first moved to JPS ids. If that
- *   can't be done yet, nothing is reconciled, so old ids aren't copied around.
+ * - Subscriptions from before the cutover are first moved to JPS ids. Any that
+ *   can't be moved yet are left alone below, so old ids aren't copied around.
  * - Tags present in OneSignal but not in localStorage are added to localStorage
  *   (with a fallback name since OneSignal tags don't store the station name).
  * - Entries in localStorage that have no corresponding OneSignal tag get their
  *   tags re-added to OneSignal.
  *
- * @returns the Subscriptions that had to be removed, which the person must be told about
+ * Subscriptions that had to be removed are in `getRemovedSubscriptions()` afterwards.
  */
 export async function reconcileTagsWithLocalStorage(
     loadStations: LoadStations
-): Promise<SubscribedStation[]> {
-    let removed: SubscribedStation[] = [];
+): Promise<void> {
     try {
-        const migration = await migrateOldSubscriptions(loadStations);
-        if (!migration.done) return [];
-        removed = migration.removed;
+        await migrateOldSubscriptions(loadStations);
 
         const taggedIds = await getTaggedStationIds();
-        // The SDK only queues removeTag, so an old tag may still be listed here.
         storeMissingStations(taggedIds.filter(isJpsId));
-        for (const id of getSubscribedStationIds()) {
+        for (const id of getSubscribedStationIds().filter(isJpsId)) {
             if (!taggedIds.includes(id)) {
                 await OneSignal.User.addTag(`${TAG_PREFIX}${id}`, "true");
             }
@@ -302,5 +352,4 @@ export async function reconcileTagsWithLocalStorage(
             error
         );
     }
-    return removed;
 }

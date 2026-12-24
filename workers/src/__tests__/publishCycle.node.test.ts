@@ -340,6 +340,19 @@ describe.each([
         expect(h.byId()["201"].latitude).toBe(3.2);
     });
 
+    it("treats a District answered without a stations list as failed", async () => {
+        const w = world();
+        const h = harness(w);
+        await h.cycle();
+        advance(w, NOW + 15 * MIN);
+        w.districts![2] = {};
+
+        const result = await h.cycle(NOW + 15 * MIN);
+
+        expect(result).toMatchObject({ outcome: "published", stationsCount: 2, failedDistricts: ["D2"] });
+        expect(h.byId()["201"]).toBeDefined();
+    });
+
     it("refreshes the camera copy on a failed District's Stations so frame times keep moving", async () => {
         const camera = (captured_at: string) => JSON.stringify({ items: [{
             id: "77", jps_camera_id: "77", camera_name: "C", img_url: "https://jps.test/77.jpg",

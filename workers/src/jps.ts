@@ -88,7 +88,9 @@ export async function fetchAllDistricts(
                     { ...FETCH_OPTS, ...retry }
                 );
                 const body = (await res.json()) as { stations?: JpsStation[] };
-                return { districtId: d.districtId, districtName: d.district, stations: body.stations ?? [] };
+                // Not an empty District: publishing it as one would drop its Stations.
+                if (!Array.isArray(body.stations)) throw new Error("JPS response has no stations list");
+                return { districtId: d.districtId, districtName: d.district, stations: body.stations };
             } catch (error) {
                 const message = error instanceof Error ? error.message : String(error);
                 console.warn(`Failed to fetch district ${d.districtId}: ${message}`);

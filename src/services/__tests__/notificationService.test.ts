@@ -5,6 +5,9 @@ import {
     getSubscribedStationIds,
     isSubscribedToStation,
     reconcileTagsWithLocalStorage,
+    getRemovedSubscriptions,
+    clearRemovedSubscriptions,
+    type LoadStations,
 } from "@/services/notificationService";
 
 // Mock Notification API (not available in jsdom)
@@ -466,6 +469,14 @@ describe("notificationService", () => {
         ];
         const loadStations = async () => published;
 
+        /** One app start whose message, if any, the person reads and dismisses. */
+        const reconcile = async (load: LoadStations) => {
+            await reconcileTagsWithLocalStorage(load);
+            const removed = getRemovedSubscriptions();
+            clearRemovedSubscriptions();
+            return removed;
+        };
+
         beforeEach(() => {
             tags = {};
             mockGetTags.mockImplementation(async () => ({ ...tags }));
@@ -489,7 +500,7 @@ describe("notificationService", () => {
         it("replaces an old id with the JPS id of the Station with the same name", async () => {
             givenDevice([{ id: "kd7a", name: "Sg Selangor", subscribedAt: 5 }], ["kd7a"]);
 
-            const result = await reconcileTagsWithLocalStorage(loadStations);
+            const result = await reconcile(loadStations);
 
             expect(tags).toEqual({ station_163: "true" });
             expect(getSubscribedStations()).toEqual([{ id: "163", name: "Sg Selangor", subscribedAt: 5 }]);
@@ -501,7 +512,7 @@ describe("notificationService", () => {
             const oldIds = names.map((_, i) => `kd7${i}`);
             givenDevice(names.map((name, i) => ({ id: oldIds[i], name })), oldIds);
 
-            await reconcileTagsWithLocalStorage(loadStations);
+            await reconcile(loadStations);
 
             const jpsIds = ["161", "162", "163", "164", "165"];
             expect(Object.keys(tags).sort()).toEqual(jpsIds.map((id) => `station_${id}`));
@@ -509,15 +520,15 @@ describe("notificationService", () => {
         });
 
         it.each([
-            ["has no usable name", "Unknown Station"],
-            ["matches no Station", "Sg Klan"],
-            ["matches more than one Station", "Shared Name"],
-        ])("removes and reports an entry that %s", async (_, name) => {
+            ["has no usable name", "Unknown Station", 0],
+            ["matches no Station", "Sg Klan", 0],
+            ["matches more than one Station", "Shared Name", 2],
+        ])("removes and reports an entry that %s", async (_, name, stationsWithName) => {
             givenDevice([{ id: "kd7a", name }, { id: "161", name: "Sg Klang" }], ["kd7a", "161"]);
 
-            const removed = await reconcileTagsWithLocalStorage(loadStations);
+            const removed = await reconcile(loadStations);
 
-            expect(removed).toEqual([{ id: "kd7a", name }]);
+            expect(removed).toEqual([{ id: "kd7a", name, stationsWithName }]);
             expect(tags).toEqual({ station_161: "true" });
             expect(storedIds()).toEqual(["161"]);
         });
@@ -525,9 +536,9 @@ describe("notificationService", () => {
         it("removes and reports an old tag that localStorage doesn't have", async () => {
             givenDevice([], ["kd7a"]);
 
-            const removed = await reconcileTagsWithLocalStorage(loadStations);
+            const removed = await reconcile(loadStations);
 
-            expect(removed).toEqual([{ id: "kd7a", name: "Unknown Station" }]);
+            expect(removed).toEqual([{ id: "kd7a", name: "Unknown Station", stationsWithName: 0 }]);
             expect(tags).toEqual({});
             expect(storedIds()).toEqual([]);
         });
@@ -542,7 +553,7 @@ describe("notificationService", () => {
                 ["161", "kd7a", "kd7b"]
             );
 
-            const removed = await reconcileTagsWithLocalStorage(loadStations);
+            const removed = await reconcile(loadStations);
 
             expect(removed).toEqual([]);
             expect(tags).toEqual({ station_161: "true" });
@@ -551,12 +562,12 @@ describe("notificationService", () => {
 
         it("changes nothing the second time", async () => {
             givenDevice([{ id: "kd7a", name: "Sg Klang" }, { id: "kd7b", name: "Gone" }], ["kd7a", "kd7b"]);
-            await reconcileTagsWithLocalStorage(loadStations);
+            await reconcile(loadStations);
             const stored = localStorage.getItem("subscribed_stations");
             mockAddTag.mockClear();
             mockRemoveTag.mockClear();
 
-            const removed = await reconcileTagsWithLocalStorage(loadStations);
+            const removed = await reconcile(loadStations);
 
             expect(removed).toEqual([]);
             expect(localStorage.getItem("subscribed_stations")).toBe(stored);
@@ -571,7 +582,7 @@ describe("notificationService", () => {
             givenDevice([{ id: "kd7a", name: "Sg Klang" }], ["kd7b"]);
             const stored = localStorage.getItem("subscribed_stations");
 
-            const removed = await reconcileTagsWithLocalStorage(load);
+            const removed = await reconcile(load);
 
             expect(removed).toEqual([]);
             expect(tags).toEqual({ station_kd7b: "true" });
@@ -585,10 +596,10 @@ describe("notificationService", () => {
             });
             mockRemoveTag.mockRejectedValueOnce(new Error("transient"));
 
-            expect(await reconcileTagsWithLocalStorage(loadStations)).toEqual([]);
-            const removed = await reconcileTagsWithLocalStorage(loadStations);
+            expect(await reconcile(loadStations)).toEqual([]);
+            const removed = await reconcile(loadStations);
 
-            expect(removed).toEqual([{ id: "kd7b", name: "Unknown Station" }]);
+            expect(removed).toEqual([{ id: "kd7b", name: "Unknown Station", stationsWithName: 0 }]);
             expect(tags).toEqual({ station_161: "true" });
         });
 
@@ -597,18 +608,52 @@ describe("notificationService", () => {
             givenDevice([{ id: "kd7a", name: "Sg Klang" }], ["kd7a"]);
             mockRemoveTag.mockImplementation(async () => {});
 
-            await reconcileTagsWithLocalStorage(loadStations);
+            await reconcile(loadStations);
 
             expect(storedIds()).toEqual(["161"]);
+        });
+
+        it("stays quiet about a migrated Subscription whose old tag is still listed", async () => {
+            givenDevice([{ id: "kd7a", name: "Sg Klang" }], ["kd7a"]);
+            await reconcile(loadStations);
+            tags = { station_161: "true", station_kd7a: "true" };
+
+            const removed = await reconcile(loadStations);
+
+            expect(removed).toEqual([]);
+            expect(storedIds()).toEqual(["161"]);
+            expect(tags).toEqual({ station_161: "true" });
+        });
+
+        it("stays quiet when another tab migrates while this one loads the Snapshot", async () => {
+            givenDevice([{ id: "kd7a", name: "Sg Klang" }], ["kd7a"]);
+
+            const removed = await reconcile(async () => {
+                await reconcileTagsWithLocalStorage(loadStations);
+                tags.station_kd7a = "true"; // this tab's OneSignal hasn't heard yet
+                return published;
+            });
+
+            expect(removed).toEqual([]);
+            expect(storedIds()).toEqual(["161"]);
+        });
+
+        it("still restores missing JPS tags when the Snapshot can't be loaded", async () => {
+            givenDevice([{ id: "kd7a", name: "Sg Klang" }, { id: "163", name: "Sg Selangor" }], ["kd7a"]);
+
+            await reconcile(async () => null);
+
+            expect(tags).toEqual({ station_kd7a: "true", station_163: "true" });
+            expect(storedIds()).toEqual(["kd7a", "163"]);
         });
 
         it("still reports removed entries when adding a new tag fails", async () => {
             givenDevice([{ id: "kd7a", name: "Sg Klang" }, { id: "kd7b", name: "Gone" }], []);
             mockAddTag.mockRejectedValueOnce(new Error("transient"));
 
-            const removed = await reconcileTagsWithLocalStorage(loadStations);
+            const removed = await reconcile(loadStations);
 
-            expect(removed).toEqual([{ id: "kd7b", name: "Gone" }]);
+            expect(removed).toEqual([{ id: "kd7b", name: "Gone", stationsWithName: 0 }]);
         });
     });
 });
