@@ -216,7 +216,7 @@ function storeMissingStations(stationIds: string[]): void {
  *
  * Only removes tags: the caller adds the new ones afterwards, so a device near
  * OneSignal's tag limit has room for them. The old ids stay in localStorage until every
- * old tag is gone, so an interrupted migration starts again next time.
+ * removal is requested, so an interrupted migration starts again next time.
  *
  * `done` is false when the Snapshot can't be loaded; nothing has changed then.
  */
@@ -256,6 +256,8 @@ async function migrateOldSubscriptions(
         }
     }
     saveSubscribedStations(kept);
+    // Browsers only send this to other tabs; bells already on screen here need it too.
+    window.dispatchEvent(new Event("storage"));
     return { done: true, removed };
 }
 
@@ -287,7 +289,8 @@ export async function reconcileTagsWithLocalStorage(
         removed = migration.removed;
 
         const taggedIds = await getTaggedStationIds();
-        storeMissingStations(taggedIds);
+        // The SDK only queues removeTag, so an old tag may still be listed here.
+        storeMissingStations(taggedIds.filter(isJpsId));
         for (const id of getSubscribedStationIds()) {
             if (!taggedIds.includes(id)) {
                 await OneSignal.User.addTag(`${TAG_PREFIX}${id}`, "true");

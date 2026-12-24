@@ -592,6 +592,16 @@ describe("notificationService", () => {
             expect(tags).toEqual({ station_161: "true" });
         });
 
+        it("doesn't store an old id again when OneSignal still lists its tag", async () => {
+            // react-onesignal only queues removeTag, so getTags may not reflect it yet.
+            givenDevice([{ id: "kd7a", name: "Sg Klang" }], ["kd7a"]);
+            mockRemoveTag.mockImplementation(async () => {});
+
+            await reconcileTagsWithLocalStorage(loadStations);
+
+            expect(storedIds()).toEqual(["161"]);
+        });
+
         it("still reports removed entries when adding a new tag fails", async () => {
             givenDevice([{ id: "kd7a", name: "Sg Klang" }, { id: "kd7b", name: "Gone" }], []);
             mockAddTag.mockRejectedValueOnce(new Error("transient"));

@@ -25,7 +25,7 @@ import MiniTrendChart from "@/components/MiniTrendChart";
 import RateOfRise from "@/components/RateOfRise";
 import { useEffect } from "react";
 import { useStationSubscription } from "@/hooks/useStationSubscription";
-import { getSubscribedStationIds } from "@/services/notificationService";
+import { getSubscribedStationIds, UNKNOWN_STATION_NAME } from "@/services/notificationService";
 import { cn } from "@/lib/utils";
 import SubscriptionDialogs from "@/components/SubscriptionDialogs";
 import { cameraFrameUrl, NO_FRAME_IMAGE } from "@/lib/cameraImageUrl";
@@ -95,7 +95,7 @@ export function StationDetailRoute() {
 
     const { isSubscribed, isBlocked, toggle, dialogProps } = useStationSubscription({
         stationId: stationId || "",
-        stationName: currentStation?.station_name || "Unknown Station",
+        stationName: currentStation?.station_name || UNKNOWN_STATION_NAME,
         district: currentStation?.districts?.name,
         status,
         currentLevel: currentStation?.current_levels?.current_level,
