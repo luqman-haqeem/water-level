@@ -8,7 +8,7 @@ import type { TrendPoint } from "./snapshotContract";
 import { evaluateStation, isReadingStale, type StationRulesInput } from "./stationRules";
 
 const MIN = 60_000;
-/** The Reading compared against is the one closest to this long before the end of the rise. */
+/** The Reading compared against is the one closest to this long before the Reading the rise is measured to. */
 const TARGET_GAP_MS = 60 * MIN;
 const MIN_GAP_MS = 40 * MIN;
 const MAX_GAP_MS = 90 * MIN;
@@ -28,7 +28,7 @@ export interface RateOfRise {
      * Time of the Reading the rise was measured to, in ms. Earlier than the current
      * Reading when that one is a jump up that nothing confirms yet.
      */
-    endedAt: number;
+    measuredTo: number;
 }
 
 type TrendReading = Pick<TrendPoint, "timestamp" | "currentLevel">;
@@ -70,7 +70,7 @@ export function rateOfRise(
     if (!base) return null;
 
     const metres = metresBetween(base, end);
-    return metres >= MIN_RISE_METRES ? { metres, minutes: gap(base) / MIN, endedAt: end.timestamp } : null;
+    return metres >= MIN_RISE_METRES ? { metres, minutes: gap(base) / MIN, measuredTo: end.timestamp } : null;
 }
 
 /**

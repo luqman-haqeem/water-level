@@ -165,7 +165,7 @@ describe("Rate of Rise", () => {
         expect(await screen.findByText("Rose 0.6 m in 45 min")).toBeInTheDocument();
     });
 
-    it.each(["/stations", "/stations/s-cheras"])("says when it ended if the current Reading is an unconfirmed jump (%s)", async (path) => {
+    it.each(["/stations", "/stations/s-cheras"])("says how old the measurement is if the current Reading is an unconfirmed jump (%s)", async (path) => {
         const now = Date.now();
         const at = (minutesAgo: number, currentLevel: number) => ({ timestamp: now - minutesAgo * 60_000, currentLevel });
         trends = { "s-cheras": [at(60, 2), at(40, 3.1), at(20, 4.2)] };

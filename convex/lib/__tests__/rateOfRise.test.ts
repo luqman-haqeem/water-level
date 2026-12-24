@@ -111,7 +111,7 @@ describe("rateOfRise", () => {
     describe("when the latest Reading is an unconfirmed jump", () => {
         it("up, measures the rise to the last confirmed Reading and says when that was", () => {
             expect(rise([[60, 2], [40, 3.1], [20, 4.2], [0, 5.3]])).toEqual({
-                metres: 2.2, minutes: 40, endedAt: NOW - 20 * MIN,
+                metres: 2.2, minutes: 40, measuredTo: NOW - 20 * MIN,
             });
         });
 
@@ -134,7 +134,7 @@ describe("rateOfRise", () => {
         });
     });
 
-    it("ends at the current Reading otherwise", () => {
-        expect(rise([[65, 2], [35, 2.3], [5, 2.6]])?.endedAt).toBe(NOW - 5 * MIN);
+    it("measures to the current Reading otherwise", () => {
+        expect(rise([[65, 2], [35, 2.3], [5, 2.6]])?.measuredTo).toBe(NOW - 5 * MIN);
     });
 });
