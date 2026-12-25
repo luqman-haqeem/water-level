@@ -416,6 +416,17 @@ describe("the shared state", () => {
         }
     });
 
+    it("still leaves out people a nearby Station reached when a send is retried", async () => {
+        const s = storm({ 101: 0, 201: 5 });
+        await s.at(0, { 101: DANGER });
+        s.world.oneSignal = new Response("nope", { status: 500 });
+        await s.at(15, { 201: DANGER });
+        s.world.oneSignal = undefined;
+        expect((await s.at(15)).outcome).toBe("unchanged");
+        expect(s.inbox(201)).toEqual([act(201)]);
+        expect(s.inbox(101, 201)).toEqual([act(101)]);
+    });
+
     it("sends nothing, and overwrites nothing, when it cannot be read", async () => {
         const s = storm({ 101: 0, 201: 100 });
         await s.at(0, { 101: DANGER });

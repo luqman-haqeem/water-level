@@ -3,7 +3,8 @@
  *
  * Subscriptions live in OneSignal as `station_{id}` tags, not in any database we own, so
  * each Notification is a single POST with tag filters (`audience.ts`). The only state we
- * keep is what each Rise has already sent (`rises.ts`).
+ * keep is what each Rise has already sent (`rises.ts`) and the Stations whose last send
+ * failed.
  */
 
 import { audienceFor, type OneSignalFilter } from "./audience";
@@ -19,8 +20,16 @@ import {
 import { describeRateOfRise, formatMetres, statusLevel, type PublishedStation, type Trends } from "./shared";
 import type { FetchLike, StateStore } from "./ports";
 
-/** Longest wait for one request: what was sent is only recorded once all have finished. */
-const SEND_TIMEOUT_MS = 10_000;
+/** Longest wait for one OneSignal request, so a stalled send cannot hold up the rest. */
+export const SEND_TIMEOUT_MS = 10_000;
+
+/**
+ * Ids of the Stations whose Notification was due but not sent, as a JSON array. A key of
+ * its own rather than part of the Rises, which may be the very thing that cannot be read.
+ */
+export const UNSENT_KEY = "notif-unsent";
+/** Outlives a Reading: once that is Stale there is nothing left to retry. */
+const UNSENT_TTL_SECONDS = 3600;
 
 /** Credentials for the OneSignal REST API. */
 export interface OneSignalConfig {
@@ -44,6 +53,24 @@ export interface NotifyResult {
     skipped: number;
     /** False when what was sent could not be recorded, so the next cycle may repeat it. */
     recorded: boolean;
+    /** Ids of Stations that were due a Notification and did not get one: retry these. */
+    unsent: string[];
+}
+
+/** The Stations an earlier cycle could not notify. Throws when the store cannot be read. */
+export async function readUnsent(state: StateStore): Promise<string[]> {
+    const raw = await state.get(UNSENT_KEY);
+    if (raw === null) return [];
+    try {
+        const ids: unknown = JSON.parse(raw);
+        return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string") : [];
+    } catch {
+        return [];
+    }
+}
+
+export async function writeUnsent(state: StateStore, ids: string[]): Promise<void> {
+    await state.put(UNSENT_KEY, JSON.stringify(ids), { ttlSeconds: UNSENT_TTL_SECONDS });
 }
 
 function buildNotificationPayload(args: {
@@ -88,17 +115,21 @@ function wording({ station, status, rateOfRise }: DueNotification) {
  * is remembered only after OneSignal accepts it, so a failed send silences nobody. Rises
  * that cannot be read send nothing: sending blind would repeat everything every cycle for
  * as long as the store is down.
+ *
+ * `only` limits a retry to those Station ids. `stations` is still all of them, because
+ * nearby ones decide who is left out.
  */
 export async function sendNotifications(
     stations: PublishedStation[],
     trends: Trends,
-    ports: NotifyPorts
+    ports: NotifyPorts,
+    only?: string[]
 ): Promise<NotifyResult> {
     const { state, oneSignal, now } = ports;
-    const due = dueNotifications(stations, trends, now());
+    const due = dueNotifications(stations, trends, now()).filter((d) => !only || only.includes(d.station.id));
     if (!oneSignal) {
         if (due.length > 0) console.warn(`OneSignal not configured; skipping ${due.length} Notification(s)`);
-        return { sent: 0, skipped: due.length, recorded: true };
+        return { sent: 0, skipped: due.length, recorded: true, unsent: [] };
     }
 
     let stored;
@@ -106,12 +137,13 @@ export async function sendNotifications(
         stored = await readRises(state);
     } catch (error) {
         console.error(`Notification state unreadable; ${due.length} Notification(s) not sent:`, error);
-        return { sent: 0, skipped: due.length, recorded: true };
+        return { sent: 0, skipped: due.length, recorded: true, unsent: due.map((d) => d.station.id) };
     }
 
     const rises = advanceRises(stored, stations, trends, now());
     let sent = 0;
     let skipped = 0;
+    const unsent: string[] = [];
     for (const notification of due) {
         const { station, status } = notification;
         const rise = rises[station.id];
@@ -124,7 +156,10 @@ export async function sendNotifications(
         const payload = buildNotificationPayload({
             appId: oneSignal.appId, due: notification, filters: audience.filters, siteUrl: ports.siteUrl, sentAt: at,
         });
-        if (!(await send(payload, `${status} Notification for ${station.station_name}`, oneSignal, ports.fetch))) continue;
+        if (!(await send(payload, `${status} Notification for ${station.station_name}`, oneSignal, ports.fetch))) {
+            unsent.push(station.id);
+            continue;
+        }
         sent += 1;
         rises[station.id] = { ...rise, sent: { ...rise?.sent, [status]: { at, heldBackBy: audience.heldBackBy } } };
     }
@@ -139,11 +174,15 @@ export async function sendNotifications(
             recorded = false;
         }
     }
-    return { sent, skipped, recorded };
+    return { sent, skipped, recorded, unsent };
 }
 
-/** Whether OneSignal accepted it. Failures are logged; the next published cycle tries again. */
+/** Whether OneSignal accepted it. Failures are logged; the next cycle tries again. */
 async function send(payload: object, what: string, oneSignal: OneSignalConfig, fetch: FetchLike): Promise<boolean> {
+    // Covers the body read too. A send that times out may still have gone through, so its
+    // retry can repeat a Notification; missing a Danger one is worse.
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), SEND_TIMEOUT_MS);
     try {
         const response = await fetch("https://api.onesignal.com/notifications", {
             method: "POST",
@@ -152,12 +191,14 @@ async function send(payload: object, what: string, oneSignal: OneSignalConfig, f
                 Authorization: `Key ${oneSignal.restApiKey}`,
             },
             body: JSON.stringify(payload),
-            signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
+            signal: controller.signal,
         });
         if (response.ok) return true;
         console.error(`OneSignal rejected the ${what}: ${response.status} ${await response.text()}`);
     } catch (error) {
         console.error(`Failed to send the ${what}:`, error);
+    } finally {
+        clearTimeout(timer);
     }
     return false;
 }

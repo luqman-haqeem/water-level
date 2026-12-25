@@ -4,7 +4,8 @@ import { JSON_CACHE_CONTROL, SNAPSHOT_KEYS, type PublishedStation } from "../sha
 import { SYNC_STATE_KEY, type SyncStateRow } from "../syncState";
 import { COORDINATES_REFRESH_INTERVAL_MS } from "../districtPlan";
 import { HISTORY_CACHE_CONTROL } from "../history";
-import { RISES_KEY } from "../rises";
+import { RISES_KEY, type Rises } from "../rises";
+import { SEND_TIMEOUT_MS, UNSENT_KEY } from "../notify";
 import { memorySnapshot, memoryState, routedFetch, type JpsWorld } from "./memoryPorts";
 
 /**
@@ -94,6 +95,7 @@ function harness(w: JpsWorld = world(), config: CycleConfig = PRIMARY, seed: Rec
         byId: () => Object.fromEntries(h.stations().map((s) => [s.id, s])),
         meta: () => snapshot.json(SNAPSHOT_KEYS.meta),
         syncState: () => JSON.parse(state.values.get(SYNC_STATE_KEY)!.value) as SyncStateRow,
+        rises: () => JSON.parse(h.state.values.get(RISES_KEY)!.value) as Rises,
         historyKeys: () => [...snapshot.objects.keys()].filter((k) => k.startsWith("history/")),
         districtCalls: () => jps.jpsCalls().filter((u) => u.includes("GetWLAllStationData")).length,
         indexCalls: () => jps.jpsCalls().filter((u) => u.endsWith("/StationRiverLevels")).length,
@@ -425,6 +427,115 @@ describe("Notifications", () => {
         const h = harness(w, PRIMARY);
         expect((await h.cycle()).notifications).toEqual({ sent: 0, skipped: 1 });
         expect(h.jps.oneSignalCalls()).toHaveLength(0);
+    });
+});
+
+describe("retrying Notifications that were not sent", () => {
+    /** By title: the filters of a nearby Station's message can name this one too. */
+    const sendsFor = (id: number, init?: RequestInit) => String(init?.body).includes(`Danger: S${id}"`);
+    const REJECTED = () => new Response("nope", { status: 500 });
+
+    /** Station 101 at Danger; JPS then has nothing new, so later cycles are `unchanged`. */
+    function dangerHarness(over: Partial<JpsWorld> = {}, config = PRIMARY) {
+        const w = world(over);
+        w.districts![1] = { stations: [jpsStation(101, 1, danger)] };
+        return harness(w, { ...config, oneSignal: ONESIGNAL });
+    }
+
+    it.each([
+        ["rejected", REJECTED],
+        ["thrown", () => new Error("network")],
+    ])("sends a %s Notification next cycle, though JPS has nothing new", async (_, failure) => {
+        const h = dangerHarness({ oneSignal: failure() });
+        await h.cycle();
+        h.world.oneSignal = undefined;
+
+        const result = await h.cycle(NOW + 15 * MIN);
+
+        expect(result).toMatchObject({ outcome: "unchanged", notifications: { sent: 1, skipped: 0 } });
+        expect(h.rises()).toHaveProperty("101");
+        // Sent once: the cycle after that has nothing left to retry.
+        expect((await h.cycle(NOW + 30 * MIN)).notifications).toEqual({ sent: 0, skipped: 0 });
+        expect(h.jps.oneSignalCalls()).toHaveLength(2);
+    });
+
+    it("keeps retrying while sends fail", async () => {
+        const h = dangerHarness({ oneSignal: REJECTED() });
+        await h.cycle();
+        await h.cycle(NOW + 15 * MIN);
+        h.world.oneSignal = undefined;
+        expect((await h.cycle(NOW + 30 * MIN)).notifications.sent).toBe(1);
+    });
+
+    it("gives up once the Reading is Stale", async () => {
+        const h = dangerHarness({ oneSignal: REJECTED() });
+        await h.cycle();
+        h.world.oneSignal = undefined;
+        expect((await h.cycle(NOW + 46 * MIN)).notifications.sent).toBe(0);
+        expect(h.jps.oneSignalCalls()).toHaveLength(1);
+    });
+
+    it("retries even when JPS goes down in the meantime", async () => {
+        const h = dangerHarness({ oneSignal: REJECTED() });
+        await h.cycle();
+        h.world.oneSignal = undefined;
+        h.world.summary = new Error("down");
+        expect(await h.cycle(NOW + 15 * MIN)).toMatchObject({ outcome: "upstream_error", notifications: { sent: 1 } });
+    });
+
+    it("lets the Standby send what the Primary could not", async () => {
+        const h = dangerHarness({ oneSignal: REJECTED() });
+        await h.cycle();
+        h.world.oneSignal = undefined;
+        h.config = { ...STANDBY, oneSignal: ONESIGNAL };
+        expect((await h.cycle(NOW + 15 * MIN)).notifications.sent).toBe(1);
+    });
+
+    it("retries only the Stations that failed, not every Station at Danger", async () => {
+        const h = dangerHarness();
+        h.world.districts![2] = { stations: [jpsStation(201, 2, danger)] };
+        // Only 201 is rejected.
+        const send = h.jps.fetch;
+        h.jps.fetch = async (url, init) =>
+            sendsFor(201, init) ? REJECTED() : send(url, init);
+        await h.cycle();
+        h.jps.fetch = send;
+        h.state.values.delete(RISES_KEY); // 101 is due again on paper, but was not on the retry list
+
+        expect((await h.cycle(NOW + 15 * MIN)).notifications).toEqual({ sent: 1, skipped: 0 });
+        expect(String(h.jps.oneSignalCalls().at(-1)!.init!.body)).toContain('Danger: S201"');
+    });
+
+    it("sends what an unreadable state held back, once the state can be read", async () => {
+        const h = dangerHarness();
+        h.state.failNextRead();
+        expect((await h.cycle()).notifications).toEqual({ sent: 0, skipped: 1 });
+        expect(await h.cycle(NOW + 15 * MIN)).toMatchObject({ outcome: "unchanged", notifications: { sent: 1 } });
+    });
+
+    it("moves on to the next Station when OneSignal stalls", async () => {
+        const h = dangerHarness();
+        h.world.districts![2] = { stations: [jpsStation(201, 2, danger)] };
+        const send = h.jps.fetch;
+        h.jps.fetch = (url, init) =>
+            sendsFor(101, init)
+                ? new Promise((_, reject) => init?.signal?.addEventListener("abort", () => reject(new Error("aborted"))))
+                : send(url, init);
+        vi.useFakeTimers();
+        try {
+            const running = h.cycle();
+            await vi.advanceTimersByTimeAsync(SEND_TIMEOUT_MS);
+            expect((await running).notifications.sent).toBe(1);
+        } finally {
+            vi.useRealTimers();
+        }
+        expect(Object.keys(h.rises())).toEqual(["201"]);
+    });
+
+    it("reports it when the retry list cannot be written", async () => {
+        const h = dangerHarness({ oneSignal: REJECTED() });
+        h.state.setUnwritable();
+        expect((await h.cycle()).writeFailures).toEqual([SYNC_STATE_KEY, UNSENT_KEY]);
     });
 });
 

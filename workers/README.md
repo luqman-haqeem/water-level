@@ -44,9 +44,29 @@ modules under `convex/lib/**` and `convex/sync/**`, or `package-lock.json`. It r
 tests first, golden output included. Start a deploy by hand with
 `gh workflow run deploy-workers.yml`.
 
-It needs a `CLOUDFLARE_API_TOKEN` repo secret (the *Edit Cloudflare Workers* template)
-and a `CLOUDFLARE_ACCOUNT_ID` repo variable. `scripts/setup-worker-deploy.sh` walks you
-through both.
+It needs a `CLOUDFLARE_API_TOKEN` environment secret (the *Edit Cloudflare Workers*
+template) and a `CLOUDFLARE_ACCOUNT_ID` repo variable. `scripts/setup-worker-deploy.sh`
+walks you through both, once the environment below exists.
+
+### Deploy credentials
+
+`CLOUDFLARE_API_TOKEN` and `CONVEX_DEPLOY_KEY` belong to the `Production` GitHub
+environment, which only `main` may use. As repository secrets, any branch could read them
+by changing a workflow. Create the environment, limited to `main`, before adding them:
+
+```bash
+gh api -X PUT 'repos/{owner}/{repo}/environments/Production' --input - <<'JSON'
+{ "deployment_branch_policy": { "protected_branches": false, "custom_branch_policies": true } }
+JSON
+gh api -X POST 'repos/{owner}/{repo}/environments/Production/deployment-branch-policies' -f name=main
+
+# Each prompts for the value.
+gh secret set CLOUDFLARE_API_TOKEN --env Production
+gh secret set CONVEX_DEPLOY_KEY --env Production
+```
+
+If they were repository secrets before, run both deploy workflows once from `main`, then
+delete the old ones with `gh secret delete <name>` and revoke the old credentials.
 
 Staging is deployed by hand: `npx wrangler deploy --env staging --config workers/wrangler.toml`.
 

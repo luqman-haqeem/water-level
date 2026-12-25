@@ -50,7 +50,7 @@ jobs:
         run: npm run test
 
   validate-convex:
-    name: Convex Schema
+    name: Convex Types
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -59,7 +59,8 @@ jobs:
           node-version: '22'
           cache: 'npm'
       - run: npm ci
-      - name: Validate Convex deploy (dry-run)
-        run: npx convex deploy --dry-run
-        env:
-          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
+      # No `convex deploy --dry-run` here: it needs the production deploy key, and this
+      # job runs whatever code and packages the pull request brings. Keep every secret
+      # out of this workflow.
+      - name: Type check Convex
+        run: npx tsc --noEmit -p convex/tsconfig.json
