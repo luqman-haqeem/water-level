@@ -14,10 +14,11 @@ import {
     dueNotifications,
     nearbyNotifications,
     readRises,
+    withSent,
     writeRises,
     type DueNotification,
 } from "./rises";
-import { describeRateOfRise, formatMetres, statusLevel, type PublishedStation, type Trends } from "./shared";
+import { describeRateOfRise, evaluateStation, formatMetres, statusLevel, type PublishedStation, type Trends } from "./shared";
 import type { FetchLike, StateStore } from "./ports";
 
 /** Longest wait for one OneSignal request, so a stalled send cannot hold up the rest. */
@@ -85,14 +86,14 @@ function buildNotificationPayload(args: {
     return {
         app_id: args.appId,
         filters: args.filters,
-        ...wording(args.due),
+        ...wording(args.due, args.sentAt),
         // Attribution params read by trackAlertOpenFromUrl to fire `alert_opened`; keep
         // the names in sync with ALERT_URL_PARAMS in src/lib/analytics.ts.
         url: `${args.siteUrl}/stations/${station.id}?src=alert&level=${statusLevel(status)}&sent=${args.sentAt}`,
     };
 }
 
-function wording({ station, status, rateOfRise }: DueNotification) {
+function wording({ station, status, rateOfRise }: DueNotification, at: number) {
     const rose = rateOfRise && describeRateOfRise(rateOfRise);
     if (status === "Danger") {
         return {
@@ -100,8 +101,9 @@ function wording({ station, status, rateOfRise }: DueNotification) {
             contents: { en: `The river has reached Danger level. ${rose ? `${rose}. ` : ""}Act now.` },
         };
     }
-    const toDanger = (station.danger_water_level ?? 0) - station.current_levels!.current_level;
-    const now = toDanger > 0 ? `, now ${formatMetres(toDanger)} below Danger` : "";
+    const { thresholdDistance: distance } = evaluateStation(station, at);
+    const toDanger = distance.kind === "below" && distance.threshold === "Danger" ? distance.metres : null;
+    const now = toDanger === null ? "" : `, now ${formatMetres(toDanger)} below Danger`;
     return {
         headings: { en: `River rising fast: ${station.station_name}` },
         contents: { en: `${rose}${now}. Get ready to move.` },
@@ -147,7 +149,7 @@ export async function sendNotifications(
     for (const notification of due) {
         const { station, status } = notification;
         const rise = rises[station.id];
-        if (alreadySent(rise, status)) {
+        if (alreadySent(rise, status, now())) {
             skipped += 1;
             continue;
         }
@@ -161,7 +163,7 @@ export async function sendNotifications(
             continue;
         }
         sent += 1;
-        rises[station.id] = { ...rise, sent: { ...rise?.sent, [status]: { at, heldBackBy: audience.heldBackBy } } };
+        rises[station.id] = withSent(rise, status, { at, heldBackBy: audience.heldBackBy });
     }
 
     // One write for the whole cycle, and only when something changed: KV allows 1,000 a day.
@@ -193,6 +195,8 @@ async function send(payload: object, what: string, oneSignal: OneSignalConfig, f
             body: JSON.stringify(payload),
             signal: controller.signal,
         });
+        // Includes a send that matched nobody, which OneSignal answers with 200 and an empty
+        // id: everyone watching was told already, so there is nothing to retry.
         if (response.ok) return true;
         console.error(`OneSignal rejected the ${what}: ${response.status} ${await response.text()}`);
     } catch (error) {

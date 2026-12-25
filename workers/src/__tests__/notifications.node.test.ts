@@ -30,19 +30,30 @@ const jpsTime = (ms: number) => {
     return `${p(d.getUTCDate())}/${p(d.getUTCMonth() + 1)}/${d.getUTCFullYear()} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}:00`;
 };
 
-type Filter = { operator: "OR" } | { field: "tag"; key: string; relation: "=" | "not_exists"; value?: string };
+type Filter = { operator: "OR" } | { field: "tag"; key: string; relation: "exists" | "not_exists" | ">"; value?: string };
 interface Message { filters: Filter[]; headings: { en: string }; contents: { en: string }; url: string }
 
+/** A Station a device watches, with the minute it subscribed, or just the id for a tag from before #139. */
+type Watch = number | { id: number; since: number };
+const watchOf = (w: Watch) => (typeof w === "number" ? { id: w, since: -Infinity } : w);
+
 /** OneSignal's documented semantics: filters are ANDed, and an OR starts a new branch. */
-function reaches(message: Message, watching: number[]): boolean {
-    const tags = new Set(watching.map((id) => `station_${id}`));
+function reaches(message: Message, watching: Watch[]): boolean {
+    const sentAt = Number(new URL(message.url).searchParams.get("sent"));
+    const tags = new Map(
+        watching.map(watchOf)
+            .map(({ id, since }) => ({ id, at: START + since * MIN }))
+            .filter(({ at }) => at <= sentAt)
+            .map(({ id, at }) => [`station_${id}`, Number.isFinite(at) ? String(at / 1000) : "true"])
+    );
     let branch = true;
     for (const f of message.filters) {
         if ("operator" in f) {
             if (branch) return true;
             branch = true;
         } else {
-            branch &&= tags.has(f.key) === (f.relation === "=");
+            const value = tags.get(f.key);
+            branch &&= f.relation === ">" ? Number(value) > Number(f.value) : (value !== undefined) === (f.relation === "exists");
         }
     }
     return branch;
@@ -103,7 +114,7 @@ function storm(places: Record<number, number | null>) {
             for (let m = from; m <= to; m += 15) await s.at(m, levels);
         },
         /** Titles received, in order, by a device watching exactly these Stations. */
-        inbox: (...watching: number[]) => accepted.filter((m) => reaches(m, watching)).map((m) => m.headings.en),
+        inbox: (...watching: Watch[]) => accepted.filter((m) => reaches(m, watching)).map((m) => m.headings.en),
         messages: accepted,
     };
     return s;
@@ -184,6 +195,17 @@ describe("a 1 m jump", () => {
         await s.at(60, { 101: 7.1 });
         expect(s.inbox(101)).toEqual([]);
         await s.at(75, { 101: 7.2 });
+        expect(s.inbox(101)).toEqual([ready(101)]);
+    });
+
+    it("does not hold back a Station that climbs 1 m at every Reading and was already at Warning", async () => {
+        const s = storm({ 101: 0 });
+        const high = (waterLevel: number) => ({ waterLevel, waterlevelStatus: waterLevel >= 7 ? 2 : 0, wlth_danger: 12 });
+        await s.at(0, { 101: high(5.9) });
+        await s.at(30, { 101: high(6) });
+        await s.at(60, { 101: high(7.2) });
+        expect(s.inbox(101)).toEqual([]);
+        await s.at(75, { 101: high(8.4) });
         expect(s.inbox(101)).toEqual([ready(101)]);
     });
 
@@ -283,6 +305,39 @@ describe("when a Rise is over", () => {
     });
 });
 
+describe("a second peak in a Rise that never ends", () => {
+    it("sends Danger again 24 hours after the last one", async () => {
+        const s = storm({ 101: 0 });
+        await s.at(0, { 101: DANGER });
+        await s.hold(15, 23 * HOUR, { 101: WARNING });
+        await s.at(23 * HOUR + 15, { 101: DANGER });
+        expect(s.inbox(101)).toEqual([act(101)]);
+        await s.at(24 * HOUR, { 101: DANGER });
+        expect(s.inbox(101)).toEqual([act(101), act(101)]);
+        // And then waits another 24 hours.
+        await s.at(24 * HOUR + 15, { 101: WARNING });
+        await s.at(24 * HOUR + 30, { 101: DANGER });
+        expect(s.inbox(101)).toHaveLength(2);
+    });
+
+    it("sends again at a Tidal Station whose high tides keep reaching Warning", async () => {
+        const s = storm({ 157: 0 });
+        await s.at(0, { 157: DANGER });
+        for (let tide = 1; tide <= 4; tide++) {
+            await s.hold(tide * 12 * HOUR - 11 * HOUR, tide * 12 * HOUR - 15, { 157: LOW });
+            await s.at(tide * 12 * HOUR, { 157: WARNING });
+        }
+        await s.at(48 * HOUR + 15, { 157: DANGER });
+        expect(s.inbox(157)).toEqual([act(157), act(157)]);
+    });
+
+    it("never repeats while the Station stays at Danger", async () => {
+        const s = storm({ 101: 0 });
+        await s.hold(0, 50 * HOUR, { 101: DANGER });
+        expect(s.inbox(101)).toEqual([act(101)]);
+    });
+});
+
 describe("Stations that never notify", () => {
     it.each([
         ["Offline", { waterLevel: DANGER, stationStatus: 0 }],
@@ -303,6 +358,15 @@ describe("sharing between nearby Stations", () => {
         expect(s.inbox(101, 201)).toEqual([act(101)]);
         // Someone watching only the second Station still hears about it.
         expect(s.inbox(201)).toEqual([act(201)]);
+    });
+
+    it("does not leave out someone who subscribed after the neighbour's message", async () => {
+        const s = storm({ 101: 0, 201: 5 });
+        await s.at(0, { 101: DANGER });
+        await s.at(3 * HOUR, { 201: DANGER });
+        expect(s.inbox({ id: 101, since: 60 }, { id: 201, since: 60 })).toEqual([act(201)]);
+        // Watching the neighbour before its message still means one is enough.
+        expect(s.inbox({ id: 101, since: -60 }, { id: 201, since: 60 })).toEqual([act(101)]);
     });
 
     it("sends one message when both reach Danger in the same cycle", async () => {
@@ -479,6 +543,15 @@ describe("wording", () => {
         await s.at(0, { 101: 6.5 });
         await s.at(20, { 101: 6.8 });
         await s.at(45, { 101: { waterLevel: 7.1, waterlevelStatus: 2, wlth_danger: 0 } });
+        expect(text(s)).toEqual(["Rose 0.6 m in 45 min. Get ready to move."]);
+    });
+
+    it("invents no distance for a Station below its datum without a Danger Threshold", async () => {
+        const s = storm({ 101: 0 });
+        const tidal = (waterLevel: number, waterlevelStatus: number) => ({ waterLevel, waterlevelStatus, wlth_danger: 0 });
+        await s.at(0, { 101: tidal(-1, 0) });
+        await s.at(20, { 101: tidal(-0.7, 0) });
+        await s.at(45, { 101: tidal(-0.4, 2) });
         expect(text(s)).toEqual(["Rose 0.6 m in 45 min. Get ready to move."]);
     });
 

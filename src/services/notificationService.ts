@@ -21,6 +21,15 @@ export interface SubscribedStation {
     subscribedAt?: number;
 }
 
+/**
+ * A Station tag's value: when this device subscribed, in epoch seconds. A Notification
+ * compares it with when a nearby Station's went out, to tell who missed that one (#139).
+ */
+const tagValue = () => String(Math.floor(Date.now() / 1000));
+
+/** Tags from before #139 hold "true". They stay valid. */
+const isTagged = (value: string) => value === "true" || /^\d+$/.test(value);
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
@@ -167,7 +176,7 @@ export async function subscribeToStation(
         }
         if (prompted) track("permission_granted", { stationId });
 
-        await OneSignal.User.addTag(`${TAG_PREFIX}${stationId}`, "true");
+        await OneSignal.User.addTag(`${TAG_PREFIX}${stationId}`, tagValue());
         forgetUnsubscribed(stationId);
         if (!alreadyStored) track("station_watched", { stationId, district });
         return { permissionGranted: true };
@@ -230,7 +239,7 @@ const isJpsId = (stationId: string) => /^\d+$/.test(stationId);
 async function getTaggedStationIds(): Promise<string[]> {
     const tags = await OneSignal.User.getTags();
     return Object.entries(tags)
-        .filter(([key, value]) => key.startsWith(TAG_PREFIX) && value === "true")
+        .filter(([key, value]) => key.startsWith(TAG_PREFIX) && isTagged(value))
         .map(([key]) => key.slice(TAG_PREFIX.length));
 }
 
@@ -278,7 +287,7 @@ async function fillTagsToLimit(): Promise<void> {
     const free = Math.max(0, MAX_SUBSCRIPTIONS - taggedIds.length);
     const missing = getSubscribedStationIds().filter((id) => isJpsId(id) && !taggedIds.includes(id));
     for (const id of missing.slice(0, free)) {
-        await OneSignal.User.addTag(`${TAG_PREFIX}${id}`, "true");
+        await OneSignal.User.addTag(`${TAG_PREFIX}${id}`, tagValue());
     }
 }
 

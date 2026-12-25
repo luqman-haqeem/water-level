@@ -23,6 +23,12 @@ export const FAST_RISE_METRES_PER_HOUR = 0.5;
 export const RISE_OVER_AFTER_MS = 6 * HOUR;
 /** The same at a Tidal Station, so that each high tide is not a new Rise. */
 export const TIDAL_RISE_OVER_AFTER_MS = 24 * HOUR;
+/**
+ * How long after a Danger Notification the same Rise may send another, if the Station has
+ * been below Danger in between. A Station that hovers at Warning, or returns to it every
+ * high tide, never ends its Rise; without this a later flood peak would send nothing.
+ */
+export const DANGER_AGAIN_AFTER_MS = 24 * HOUR;
 /** Stations this close share Notifications... */
 export const SHARING_DISTANCE_KM = 10;
 /** ...for this long. Some Stations sit at Danger for days and must not silence the rest. */
@@ -52,6 +58,8 @@ export interface SentNotification {
 /** What has been sent for one Station's Rise, and how long it has been below Warning. */
 export interface Rise {
     sent: Partial<Record<NotifyingStatus, SentNotification>>;
+    /** Set once the Station has been below Danger since its Danger Notification. */
+    leftDanger?: true;
     /** Reading time, epoch ms, moved later by any silence that must not count. */
     belowSince?: number;
     /** The Reading that ended the last such silence, so it is discounted only once. */
@@ -103,26 +111,44 @@ export function dueNotifications(stations: PublishedStation[], trends: Trends, n
     for (const station of stations) {
         const { status } = evaluateStation(station, now);
         if (status !== "Warning" && status !== "Danger") continue;
-        const rate = rateToCurrentReading(station, trends[station.id] ?? [], now);
+        const rate = confirmedRate(station, trends[station.id] ?? [], now);
         if (status === "Warning" && !(rate && isFast(rate))) continue;
         due.push({ station, status, rateOfRise: rate });
     }
     return due.sort((a, b) => statusLevel(b.status) - statusLevel(a.status));
 }
 
-/** Null while the current Reading is an unconfirmed 1 m jump: it may be a sensor glitch. */
-function rateToCurrentReading(station: PublishedStation, trend: TrendPoint[], now: number): RateOfRise | null {
+/**
+ * Null while Warning rests only on an unconfirmed 1 m jump: it may be a sensor glitch. If
+ * the last confirmed Reading was at Warning already, the rise up to that one counts, or a
+ * river climbing 1 m at every Reading would never say "get ready".
+ */
+function confirmedRate(station: PublishedStation, trend: TrendPoint[], now: number): RateOfRise | null {
     const rate = rateOfRise(station, trend, now);
-    return rate && rate.measuredTo === Date.parse(station.current_levels!.updated_at) ? rate : null;
+    if (!rate || rate.measuredTo === Date.parse(station.current_levels!.updated_at)) return rate;
+    const confirmed = trend.find((p) => p.timestamp === rate.measuredTo);
+    return confirmed && isAtLeastWarning(confirmed.alertLevel) ? rate : null;
 }
 
 function isFast(rate: RateOfRise): boolean {
     return rate.metres / (rate.minutes / 60) >= FAST_RISE_METRES_PER_HOUR;
 }
 
-/** Each message goes out once per Rise, and "get ready" never follows "act now". */
-export function alreadySent(rise: Rise | undefined, status: NotifyingStatus): boolean {
-    return Boolean(rise?.sent.Danger || rise?.sent[status]);
+/**
+ * Each message goes out once per Rise, and "get ready" never follows "act now". The one
+ * exception is a return to Danger at least `DANGER_AGAIN_AFTER_MS` after the last message.
+ */
+export function alreadySent(rise: Rise | undefined, status: NotifyingStatus, now: number): boolean {
+    const danger = rise?.sent.Danger;
+    if (status === "Danger" && danger && rise.leftDanger && now - danger.at >= DANGER_AGAIN_AFTER_MS) return false;
+    return Boolean(danger || rise?.sent[status]);
+}
+
+/** The Rise with this message recorded. */
+export function withSent(rise: Rise | undefined, status: NotifyingStatus, sent: SentNotification): Rise {
+    const next: Rise = { ...rise, sent: { ...rise?.sent, [status]: sent } };
+    if (status === "Danger") delete next.leftDanger;
+    return next;
 }
 
 /** Moves every Rise on to the Stations' current Readings, dropping those that are over. */
@@ -145,12 +171,15 @@ function advanceRise(rise: Rise, station: PublishedStation, trend: TrendPoint[],
     const { reportedStatus, isStale, isOffline } = evaluateStation(station, now);
     const at = Date.parse(station.current_levels?.updated_at ?? "");
     if (isOffline || reportedStatus === "Unknown" || !Number.isFinite(at)) return rise;
-    if (isAtLeastWarning(statusLevel(reportedStatus))) return { sent: rise.sent };
+    // What outlasts a restart of the clock.
+    const kept: Rise = { sent: rise.sent };
+    if (rise.leftDanger || (rise.sent.Danger && reportedStatus !== "Danger")) kept.leftDanger = true;
+    if (isAtLeastWarning(statusLevel(reportedStatus))) return kept;
 
     const previous = trend.filter((p) => p.timestamp < at).sort((a, b) => b.timestamp - a.timestamp)[0];
     // No previous Reading means hours of silence (the Trend holds three), so start again.
     if (rise.belowSince === undefined || !previous || isAtLeastWarning(previous.alertLevel)) {
-        return { sent: rise.sent, belowSince: at };
+        return { ...kept, belowSince: at };
     }
 
     // A Reading speaks for the time until it is Stale. Silence after that does not count
@@ -171,6 +200,8 @@ function isAtLeastWarning(level: number): boolean {
 /** A Notification already sent for a Station nearby. */
 export interface NearbyNotification {
     stationId: string;
+    /** Epoch ms. Only devices watching the Station by then can have received it. */
+    at: number;
     heldBackBy: string[];
 }
 
@@ -188,7 +219,7 @@ export function nearbyNotifications(
             .filter((status) => statusLevel(status) >= statusLevel(due.status))
             .flatMap((status) => rise.sent[status] ?? [])
             .filter((sent) => now - sent.at < SHARING_WINDOW_MS)
-            .map((sent) => ({ stationId: other.id, heldBackBy: sent.heldBackBy }));
+            .map((sent) => ({ stationId: other.id, at: sent.at, heldBackBy: sent.heldBackBy }));
     });
 }
 
