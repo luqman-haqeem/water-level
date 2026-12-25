@@ -25,6 +25,18 @@ describe("toSnapshotStation", () => {
         expect(toSnapshotStation(jps({ waterLevel: null }), "D").current_levels).toBeNull();
     });
 
+    it("reports no reading, not Normal, for a level that is missing or not a number", () => {
+        for (const waterLevel of [undefined, "4.32", NaN]) {
+            const s = toSnapshotStation(jps({ waterLevel: waterLevel as number, waterlevelStatus: -1 }), "D");
+            expect(s.current_levels).toBeNull();
+        }
+    });
+
+    it("treats a lastUpdate that is not a string as a reading of unknown age", () => {
+        const s = toSnapshotStation(jps({ lastUpdate: 5 as unknown as string }), "D");
+        expect(s.current_levels).toMatchObject({ updated_at: "", alert_level: "-1" });
+    });
+
     it("trusts JPS's own classification when it gives one", () => {
         expect(toSnapshotStation(jps({ waterlevelStatus: 3 }), "D").current_levels!.alert_level).toBe("3");
     });
