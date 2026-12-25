@@ -199,7 +199,7 @@ finish() {
 # ──────────────────────────────────────────────────────────────────────────
 
 # Gives GitHub Actions what .github/workflows/deploy-workers.yml needs to deploy the
-# Workers: the CLOUDFLARE_API_TOKEN secret (on the backend-production environment) and the CLOUDFLARE_ACCOUNT_ID variable.
+# Workers: the CLOUDFLARE_API_TOKEN secret (on the Production environment) and the CLOUDFLARE_ACCOUNT_ID variable.
 # Nothing is written to .env.
 
 run_wizard() {
@@ -242,11 +242,11 @@ stage "GitHub: store them for the workflow"
 say "Writes to the repo's Actions settings with gh."
 if confirm "Set the secret and the variable on this GitHub repo now?"; then
   # Not set_secret: that makes a repository secret, which any branch can read.
-  if printf '%s' "$CLOUDFLARE_API_TOKEN" | gh secret set CLOUDFLARE_API_TOKEN --env backend-production; then
+  if printf '%s' "$CLOUDFLARE_API_TOKEN" | gh secret set CLOUDFLARE_API_TOKEN --env Production; then
     WRITTEN_SECRET+=("CLOUDFLARE_API_TOKEN")
   else
     SKIPPED+=("GitHub environment secret CLOUDFLARE_API_TOKEN")
-    warn "could not set it; create the backend-production environment first (workers/README.md, Deploy credentials)"
+    warn "could not set it; create the Production environment first (workers/README.md, Deploy credentials)"
   fi
   set_var CLOUDFLARE_ACCOUNT_ID "$CLOUDFLARE_ACCOUNT_ID"
 else

@@ -50,19 +50,19 @@ walks you through both, once the environment below exists.
 
 ### Deploy credentials
 
-`CLOUDFLARE_API_TOKEN` and `CONVEX_DEPLOY_KEY` belong to the `backend-production` GitHub
+`CLOUDFLARE_API_TOKEN` and `CONVEX_DEPLOY_KEY` belong to the `Production` GitHub
 environment, which only `main` may use. As repository secrets, any branch could read them
 by changing a workflow. Create the environment, limited to `main`, before adding them:
 
 ```bash
-gh api -X PUT 'repos/{owner}/{repo}/environments/backend-production' --input - <<'JSON'
+gh api -X PUT 'repos/{owner}/{repo}/environments/Production' --input - <<'JSON'
 { "deployment_branch_policy": { "protected_branches": false, "custom_branch_policies": true } }
 JSON
-gh api -X POST 'repos/{owner}/{repo}/environments/backend-production/deployment-branch-policies' -f name=main
+gh api -X POST 'repos/{owner}/{repo}/environments/Production/deployment-branch-policies' -f name=main
 
 # Each prompts for the value.
-gh secret set CLOUDFLARE_API_TOKEN --env backend-production
-gh secret set CONVEX_DEPLOY_KEY --env backend-production
+gh secret set CLOUDFLARE_API_TOKEN --env Production
+gh secret set CONVEX_DEPLOY_KEY --env Production
 ```
 
 If they were repository secrets before, run both deploy workflows once from `main`, then
