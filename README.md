@@ -112,9 +112,9 @@ bun run build
 
 The Convex backend is automatically deployed via GitHub Actions when files in the `convex/` directory are pushed to `main`. The workflow can also be triggered manually.
 
-**Required GitHub Secret:**
+**Required secret, on the `Production` GitHub environment:**
 
-- `CONVEX_DEPLOY_KEY` - Convex deploy key from the [Convex dashboard](https://dashboard.convex.dev). Set this in your repository Settings > Secrets and variables > Actions.
+- `CONVEX_DEPLOY_KEY` - Convex deploy key from the [Convex dashboard](https://dashboard.convex.dev). Do not make it a repository secret: any branch could then read it. See [Deploy credentials](workers/README.md#deploy-credentials).
 
 ### Frontend
 
