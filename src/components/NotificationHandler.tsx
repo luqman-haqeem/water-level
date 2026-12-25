@@ -8,6 +8,7 @@ import {
 } from "@/components/ui/dialog";
 import {
     getSubscribedStations,
+    MAX_SUBSCRIPTIONS,
     unsubscribeFromStation,
 } from "@/services/notificationService";
 import type { SubscribedStation } from "@/services/notificationService";
@@ -25,19 +26,25 @@ export default function NotificationHandler({
     const [stations, setStations] = useState<SubscribedStation[]>([]);
 
     useEffect(() => {
-        if (open) {
-            setStations(getSubscribedStations());
-        }
+        if (!open) return;
+        const refresh = () => setStations(getSubscribedStations());
+        refresh();
+        window.addEventListener("storage", refresh);
+        return () => window.removeEventListener("storage", refresh);
     }, [open]);
 
     const handleUnsubscribe = async (stationId: string) => {
         await unsubscribeFromStation(stationId);
         setStations(getSubscribedStations());
+        // Browsers only send this to other tabs; bells already on screen here need it too.
+        window.dispatchEvent(new Event("storage"));
     };
+
+    const overLimitBy = stations.length - MAX_SUBSCRIPTIONS;
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent>
+            <DialogContent className="max-h-[90vh] overflow-y-auto">
                 <DialogHeader>
                     <DialogTitle>Station Notifications</DialogTitle>
                     <DialogDescription>
@@ -51,6 +58,12 @@ export default function NotificationHandler({
                         {getPushSupport() === "ios-install-required"
                             ? "Notifications can't reach this device yet. Add the app to your Home Screen and open it from there."
                             : "Notifications can't reach this device. Allow notifications for this site in your browser settings."}
+                    </p>
+                )}
+                {overLimitBy > 0 && (
+                    <p role="alert" className="text-sm text-destructive">
+                        You can watch up to {MAX_SUBSCRIPTIONS} Stations, so some of these may
+                        not notify you. Remove {overLimitBy} to fix this.
                     </p>
                 )}
                 <div className="py-4 space-y-2">

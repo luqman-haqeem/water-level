@@ -3,11 +3,14 @@ import OneSignal from "react-onesignal";
 import {
     clearRemovedSubscriptions,
     getRemovedSubscriptions,
+    getSubscribedStationIds,
+    MAX_SUBSCRIPTIONS,
     reconcileTagsWithLocalStorage,
     UNKNOWN_STATION_NAME,
     type RemovedSubscription,
 } from "@/services/notificationService";
 import { loadCurrentSnapshot } from "@/hooks/useSnapshot";
+import NotificationHandler from "@/components/NotificationHandler";
 import { Button } from "@/components/ui/button";
 import {
     Dialog,
@@ -41,7 +44,8 @@ function describeStations(removed: RemovedSubscription[]): string {
  * OneSignalProvider initializes the OneSignal SDK once at app startup
  * and performs tag reconciliation to keep localStorage in sync with
  * the actual OneSignal device tags. If that removed Subscriptions, it asks
- * the person to subscribe again.
+ * the person to subscribe again. If more Subscriptions are stored than can
+ * notify this device, it opens the list so the person can choose which to remove.
  *
  * This must wrap (or be placed near) the app root so that the SDK is
  * ready before any StationCard bell icons attempt addTag/removeTag.
@@ -53,6 +57,7 @@ export default function OneSignalProvider({
 }) {
     const initAttempted = useRef(false);
     const [removed, setRemoved] = useState<RemovedSubscription[]>(getRemovedSubscriptions);
+    const [overLimit, setOverLimit] = useState(false);
     const dismiss = () => {
         clearRemovedSubscriptions();
         setRemoved([]);
@@ -84,7 +89,9 @@ export default function OneSignalProvider({
                     "[OneSignalProvider] OneSignal init failed:",
                     error
                 );
-            });
+            })
+            // Even if OneSignal failed. After reconciling, which can change the count.
+            .finally(() => setOverLimit(getSubscribedStationIds().length > MAX_SUBSCRIPTIONS));
     }, []);
 
     return (
@@ -107,6 +114,10 @@ export default function OneSignalProvider({
                     </DialogContent>
                 </Dialog>
             )}
+            <NotificationHandler
+                open={overLimit && removed.length === 0}
+                onOpenChange={setOverLimit}
+            />
         </>
     );
 }
