@@ -153,7 +153,7 @@ describe("useStationSubscription", () => {
             expect(result.current.isSubscribed).toBe(true);
             expect(mockToast).toHaveBeenCalledExactlyOnceWith({
                 title: "🔔 Subscribed to Test Station",
-                description: "You'll receive notifications when this station reaches Danger level",
+                description: "You'll receive notifications when this station is rising fast at Warning level, or reaches Danger level",
             });
         });
 

@@ -100,9 +100,9 @@ describe("runStandbyPublish", () => {
         expect(r2.puts.map((x) => x.key).slice(0, 3)).toEqual([SNAPSHOT_KEYS.trends, SNAPSHOT_KEYS.stations, SNAPSHOT_KEYS.meta]);
         expect(r2.puts[0].contentType).toBe("application/json");
         expect(JSON.parse(r2.store[SNAPSHOT_KEYS.meta]).publisher).toBe("standby");
-        // Through the shared state: sync state and the cooldown.
+        // Through the shared state: sync state and what was sent.
         expect(state.values.has("syncState:waterLevels")).toBe(true);
-        expect(state.values.has("notif:101")).toBe(true);
+        expect(state.values.has("notifRises")).toBe(true);
         expect(fetch.oneSignalCalls()).toHaveLength(1);
     });
 

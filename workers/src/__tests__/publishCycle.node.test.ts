@@ -4,6 +4,7 @@ import { JSON_CACHE_CONTROL, SNAPSHOT_KEYS, type PublishedStation } from "../sha
 import { SYNC_STATE_KEY, type SyncStateRow } from "../syncState";
 import { COORDINATES_REFRESH_INTERVAL_MS } from "../districtPlan";
 import { HISTORY_CACHE_CONTROL } from "../history";
+import { RISES_KEY, type Rises } from "../rises";
 import { SEND_TIMEOUT_MS, UNSENT_KEY } from "../notify";
 import { memorySnapshot, memoryState, routedFetch, type JpsWorld } from "./memoryPorts";
 
@@ -94,6 +95,7 @@ function harness(w: JpsWorld = world(), config: CycleConfig = PRIMARY, seed: Rec
         byId: () => Object.fromEntries(h.stations().map((s) => [s.id, s])),
         meta: () => snapshot.json(SNAPSHOT_KEYS.meta),
         syncState: () => JSON.parse(state.values.get(SYNC_STATE_KEY)!.value) as SyncStateRow,
+        rises: () => JSON.parse(h.state.values.get(RISES_KEY)!.value) as Rises,
         historyKeys: () => [...snapshot.objects.keys()].filter((k) => k.startsWith("history/")),
         districtCalls: () => jps.jpsCalls().filter((u) => u.includes("GetWLAllStationData")).length,
         indexCalls: () => jps.jpsCalls().filter((u) => u.endsWith("/StationRiverLevels")).length,
@@ -444,44 +446,21 @@ describe.each([
         expect(mine[2]).toMatchObject({ status: "upstream_error", error: "down" });
     });
 
-    it("sends a Danger Notification, then respects the one-hour cooldown", async () => {
+    it("sends a Danger Notification once", async () => {
         const w = world();
         w.districts![1] = { stations: [jpsStation(101, 1, danger)] };
         const h = harness(w, { ...config, oneSignal: ONESIGNAL });
 
         expect((await h.cycle()).notifications).toEqual({ sent: 1, skipped: 0 });
-        const [call] = h.jps.oneSignalCalls();
-        const body = JSON.parse(call.init!.body as string);
-        expect(body.filters[0].key).toBe("station_101");
-        expect(new URL(body.url).searchParams.get("sent")).toBe(String(NOW));
-        expect(h.state.values.get("notif:101")).toEqual({ value: "1", expiresAt: NOW + 3600_000 });
-
-        advance(w, NOW + 15 * MIN);
-        w.districts![1] = { stations: [jpsStation(101, 1, { ...danger, lastUpdate: jpsTime(NOW + 15 * MIN) })] };
-        expect((await h.cycle(NOW + 15 * MIN)).notifications).toEqual({ sent: 0, skipped: 1 });
 
         advance(w, NOW + 61 * MIN);
         w.districts![1] = { stations: [jpsStation(101, 1, { ...danger, lastUpdate: jpsTime(NOW + 61 * MIN) })] };
-        expect((await h.cycle(NOW + 61 * MIN)).notifications).toEqual({ sent: 1, skipped: 0 });
+        expect((await h.cycle(NOW + 61 * MIN)).notifications).toEqual({ sent: 0, skipped: 1 });
+        expect(h.jps.oneSignalCalls()).toHaveLength(1);
     });
 });
 
 describe("handover", () => {
-    it("shares the cooldown, so the Standby does not repeat the Primary's Notification", async () => {
-        const w = world();
-        w.districts![1] = { stations: [jpsStation(101, 1, danger)] };
-        const h = harness(w, { ...PRIMARY, oneSignal: ONESIGNAL });
-        await h.cycle();
-
-        h.config = { ...STANDBY, oneSignal: ONESIGNAL };
-        advance(w, NOW + 45 * MIN);
-        w.districts![1] = { stations: [jpsStation(101, 1, { ...danger, lastUpdate: jpsTime(NOW + 45 * MIN) })] };
-        const result = await h.cycle(NOW + 45 * MIN);
-
-        expect(result.notifications).toEqual({ sent: 0, skipped: 1 });
-        expect(h.jps.oneSignalCalls()).toHaveLength(1);
-    });
-
     it("lets the Standby carry on from the Primary's state: unchanged JPS is not refetched", async () => {
         const h = harness();
         await h.cycle();
@@ -492,42 +471,20 @@ describe("handover", () => {
     });
 });
 
+// Who is sent what, and when, is in notifications.node.test.ts.
 describe("Notifications", () => {
-    function dangerHarness(over: Partial<JpsWorld> = {}, config: CycleConfig = { ...PRIMARY, oneSignal: ONESIGNAL }) {
-        const w = world(over);
-        w.districts![1] = { stations: [jpsStation(101, 1, danger)] };
-        return harness(w, config);
-    }
-
-    it("does not silence a Station when OneSignal rejects the send", async () => {
-        // Writing the cooldown before confirming delivery would swallow the alert for an
-        // hour on a transient 500.
-        const h = dangerHarness({ oneSignal: new Response("nope", { status: 500 }) });
-        expect((await h.cycle()).notifications.sent).toBe(0);
-        expect(h.state.values.has("notif:101")).toBe(false);
-    });
-
-    it("does not silence a Station when the request throws", async () => {
-        const h = dangerHarness({ oneSignal: new Error("network") });
-        expect((await h.cycle()).notifications.sent).toBe(0);
-        expect(h.state.values.has("notif:101")).toBe(false);
-    });
-
-    it("counts a sent Notification as sent even when its cooldown cannot be written", async () => {
-        const h = dangerHarness();
-        h.state.setUnwritable();
-        expect((await h.cycle()).notifications).toEqual({ sent: 1, skipped: 0 });
-        expect(console.error).toHaveBeenCalledWith(expect.stringContaining("Cooldown write failed"), expect.anything());
-    });
-
     it("skips quietly when OneSignal is not configured", async () => {
-        const h = dangerHarness({}, PRIMARY);
-        expect((await h.cycle()).notifications.sent).toBe(0);
+        const w = world();
+        w.districts![1] = { stations: [jpsStation(101, 1, danger)] };
+        const h = harness(w, PRIMARY);
+        expect((await h.cycle()).notifications).toEqual({ sent: 0, skipped: 1 });
         expect(h.jps.oneSignalCalls()).toHaveLength(0);
     });
 });
 
-describe("retrying Danger Notifications that were not sent", () => {
+describe("retrying Notifications that were not sent", () => {
+    /** By title: the filters of a nearby Station's message can name this one too. */
+    const sendsFor = (id: number, init?: RequestInit) => String(init?.body).includes(`Danger: S${id}"`);
     const REJECTED = () => new Response("nope", { status: 500 });
 
     /** Station 101 at Danger; JPS then has nothing new, so later cycles are `unchanged`. */
@@ -548,7 +505,7 @@ describe("retrying Danger Notifications that were not sent", () => {
         const result = await h.cycle(NOW + 15 * MIN);
 
         expect(result).toMatchObject({ outcome: "unchanged", notifications: { sent: 1, skipped: 0 } });
-        expect(h.state.values.has("notif:101")).toBe(true);
+        expect(h.rises()).toHaveProperty("101");
         // Sent once: the cycle after that has nothing left to retry.
         expect((await h.cycle(NOW + 30 * MIN)).notifications).toEqual({ sent: 0, skipped: 0 });
         expect(h.jps.oneSignalCalls()).toHaveLength(2);
@@ -592,13 +549,13 @@ describe("retrying Danger Notifications that were not sent", () => {
         // Only 201 is rejected.
         const send = h.jps.fetch;
         h.jps.fetch = async (url, init) =>
-            String(init?.body).includes("station_201") ? REJECTED() : send(url, init);
+            sendsFor(201, init) ? REJECTED() : send(url, init);
         await h.cycle();
         h.jps.fetch = send;
-        h.state.values.delete("notif:101"); // its cooldown lapses: that alone must not re-send it
+        h.state.values.delete(RISES_KEY); // 101 is due again on paper, but was not on the retry list
 
         expect((await h.cycle(NOW + 15 * MIN)).notifications).toEqual({ sent: 1, skipped: 0 });
-        expect(String(h.jps.oneSignalCalls().at(-1)!.init!.body)).toContain("station_201");
+        expect(String(h.jps.oneSignalCalls().at(-1)!.init!.body)).toContain('Danger: S201"');
     });
 
     it("sends what an unreadable state held back, once the state can be read", async () => {
@@ -613,7 +570,7 @@ describe("retrying Danger Notifications that were not sent", () => {
         h.world.districts![2] = { stations: [jpsStation(201, 2, danger)] };
         const send = h.jps.fetch;
         h.jps.fetch = (url, init) =>
-            String(init?.body).includes("station_101")
+            sendsFor(101, init)
                 ? new Promise((_, reject) => init?.signal?.addEventListener("abort", () => reject(new Error("aborted"))))
                 : send(url, init);
         vi.useFakeTimers();
@@ -624,8 +581,7 @@ describe("retrying Danger Notifications that were not sent", () => {
         } finally {
             vi.useRealTimers();
         }
-        expect(h.state.values.has("notif:201")).toBe(true);
-        expect(h.state.values.has("notif:101")).toBe(false);
+        expect(Object.keys(h.rises())).toEqual(["201"]);
     });
 
     it("reports it when the retry list cannot be written", async () => {
@@ -641,8 +597,8 @@ describe("when the state cannot be read", () => {
         w.districts![1] = { stations: [jpsStation(101, 1, danger)] };
         const h = harness(w, { ...PRIMARY, oneSignal: ONESIGNAL });
         await h.cycle();
-        h.state.values.delete("notif:101"); // the cooldown has lapsed
-        // Only the sync-state read fails; the cooldowns would read fine. The cycle
+        h.state.values.delete(RISES_KEY); // nothing on record: it would send again
+        // Only the sync-state read fails; the Rises would read fine. The cycle
         // must not trust a store it has just seen fail.
         h.state.failNextRead();
 
@@ -654,7 +610,7 @@ describe("when the state cannot be read", () => {
         expect(h.districtCalls()).toBe(4);
         expect(h.indexCalls()).toBe(2);
         expect(h.meta().attemptedAt).toBe(new Date(NOW + 5 * MIN).toISOString());
-        // Without the cooldown every cycle would re-send.
+        // Without knowing what was sent, every cycle would re-send.
         expect(result.notifications.sent).toBe(0);
         expect(h.jps.oneSignalCalls()).toHaveLength(1);
         expect(console.error).toHaveBeenCalledWith(expect.stringContaining("Sync state unreadable"));

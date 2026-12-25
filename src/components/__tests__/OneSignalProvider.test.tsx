@@ -65,7 +65,7 @@ describe("OneSignalProvider with pre-cutover Subscriptions (#143)", () => {
 
         expect(await screen.findByRole("dialog", { name: "Please subscribe again" })).toBeInTheDocument();
         expect(screen.getByText(/Sg Gone and 1 other station/)).toBeInTheDocument();
-        expect(tags).toEqual({ station_163: "true" });
+        expect(tags).toEqual({ station_163: expect.stringMatching(/^\d{10}$/) });
 
         await userEvent.click(screen.getByRole("button", { name: "OK" }));
         expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
@@ -151,7 +151,7 @@ describe("OneSignalProvider with more than 6 Subscriptions (#141)", () => {
         await removeFirst();
 
         await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
-        expect(tags).toEqual(tagsFor(["163", "164", "165", "166", "167", "168"]));
+        expect(Object.keys(tags).sort()).toEqual(Object.keys(tagsFor(["163", "164", "165", "166", "167", "168"])));
     });
 
     it("turns off the bell on screen when its Station is removed from the list", async () => {
@@ -196,7 +196,7 @@ describe("OneSignalProvider with more than 6 Subscriptions (#141)", () => {
 
         await startApp();
 
-        await waitFor(() => expect(tags).toEqual(tagsFor(six)));
+        await waitFor(() => expect(Object.keys(tags).sort()).toEqual(Object.keys(tagsFor(six))));
         expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     });
 });

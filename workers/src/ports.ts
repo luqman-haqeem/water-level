@@ -19,8 +19,8 @@ export interface SnapshotStore {
 }
 
 /**
- * Key-value state shared by both publishers: the sync-state row and the `notif:{id}`
- * Notification cooldowns, whose TTL is the cooldown.
+ * Key-value state shared by both publishers: the sync-state row and the Rises, which hold
+ * what Notifications have been sent.
  */
 export interface StateStore {
     /** The value, or null when absent or expired. Throws when the store cannot be read. */

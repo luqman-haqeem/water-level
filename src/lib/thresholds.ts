@@ -11,8 +11,3 @@
 export function formatThreshold(value: number | null, unit = "m"): string {
     return value === null ? "Not published" : `${value}${unit}`;
 }
-
-/** A height difference to the centimetre, without trailing zeros: "0.6 m", "0.25 m". */
-export function formatMetres(metres: number): string {
-    return `${Number(metres.toFixed(2))} m`;
-}

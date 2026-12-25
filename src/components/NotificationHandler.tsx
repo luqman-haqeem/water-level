@@ -49,8 +49,9 @@ export default function NotificationHandler({
                     <DialogTitle>Station Notifications</DialogTitle>
                     <DialogDescription>
                         Manage your per-station push notification subscriptions.
-                        You will receive notifications when subscribed stations reach
-                        Danger level.
+                        You will receive notifications when subscribed stations are
+                        rising fast at Warning level, or reach Danger level.
+                        Stations near each other can share one.
                     </DialogDescription>
                 </DialogHeader>
                 {stations.length > 0 && !canReceivePush() && (

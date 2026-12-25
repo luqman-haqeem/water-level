@@ -132,7 +132,10 @@ export default function HowItWorksDialog({
                             title="Tap the bell to get notifications"
                         >
                             We&apos;ll send a push notification when that station
+                            is at Warning level and rising fast, and again if it
                             reaches Danger level, even when the app is closed.
+                            If stations near each other rise together, you may
+                            get one notification for all of them.
                             It can be late or fail to arrive, so don&apos;t rely
                             on it alone in heavy rain.
                         </Callout>

@@ -17,7 +17,7 @@ binding = "SNAPSHOT"
 bucket_name = "riverlevel-snapshot"
 preview_bucket_name = "riverlevel-snapshot-dev"
 
-# Replaces the Convex `syncState` table and the `notificationLog` cooldown.
+# Replaces the Convex `syncState` table and the `notificationLog` table.
 # ~288 writes/day against the free plan's 1,000/day.
 [[kv_namespaces]]
 binding = "SYNC_STATE"
@@ -29,7 +29,7 @@ SITE_URL = "https://riverlevel.netlify.app"
 
 # Secrets, set with `wrangler secret put` — never in this file:
 #   ONESIGNAL_APP_ID, ONESIGNAL_REST_API_KEY
-# Danger alerts are skipped with a warning when either is missing, so a staging
+# Notifications are skipped with a warning when either is missing, so a staging
 # deployment without them syncs normally instead of failing.
 
 # Production schedule (cutover, #67). Same as staging; see the note on "SUN" there.

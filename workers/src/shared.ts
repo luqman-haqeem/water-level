@@ -69,4 +69,8 @@ export {
     statusLevel,
 } from "../../convex/lib/stationRules";
 
+export { type RateOfRise, describeRateOfRise, formatMetres, rateOfRise } from "../../convex/lib/rateOfRise";
+
+export { calculateDistance } from "../../convex/lib/distance";
+
 export { TRENDS_WINDOW_MS } from "../../convex/lib/retention";

@@ -61,6 +61,9 @@ function storedIds(): string[] {
         .map((s: { id: string }) => s.id);
 }
 
+/** A tag written now: ten digits, so seconds and not milliseconds. */
+const SECONDS = expect.stringMatching(/^\d{10}$/);
+
 describe("notificationService", () => {
     beforeEach(async () => {
         localStorage.clear();
@@ -70,10 +73,10 @@ describe("notificationService", () => {
     });
 
     describe("subscribeToStation", () => {
-        it("calls OneSignal.User.addTag with station_{id} and 'true'", async () => {
+        it("calls OneSignal.User.addTag with station_{id} and the time, in seconds", async () => {
             await subscribeToStation("ABC123", "Test Station");
 
-            expect(mockAddTag).toHaveBeenCalledWith("station_ABC123", "true");
+            expect(mockAddTag).toHaveBeenCalledWith("station_ABC123", SECONDS);
         });
 
         it("updates localStorage with the subscribed station as {id, name} tuple", async () => {
@@ -411,6 +414,14 @@ describe("notificationService", () => {
             ]);
         });
 
+        it("recognises a tag that holds the time it was added", async () => {
+            mockGetTags.mockResolvedValue({ station_163: "1788566400", station_164: "" });
+
+            await reconcileTagsWithLocalStorage(noSnapshot);
+
+            expect(getSubscribedStations()).toEqual([{ id: "163", name: "Unknown Station" }]);
+        });
+
         it("re-adds OneSignal tags for localStorage entries missing from OneSignal", async () => {
             // localStorage has a station but OneSignal does not have the tag
             await subscribeToStation("163", "Test Station");
@@ -419,7 +430,7 @@ describe("notificationService", () => {
 
             await reconcileTagsWithLocalStorage(noSnapshot);
 
-            expect(mockAddTag).toHaveBeenCalledWith("station_163", "true");
+            expect(mockAddTag).toHaveBeenCalledWith("station_163", SECONDS);
         });
 
         it("does not duplicate entries when both sides are in sync", async () => {
@@ -502,7 +513,7 @@ describe("notificationService", () => {
 
             const result = await reconcile(loadStations);
 
-            expect(tags).toEqual({ station_163: "true" });
+            expect(tags).toEqual({ station_163: SECONDS });
             expect(getSubscribedStations()).toEqual([{ id: "163", name: "Sg Selangor", subscribedAt: 5 }]);
             expect(result).toEqual([]);
         });
@@ -600,7 +611,7 @@ describe("notificationService", () => {
             const removed = await reconcile(loadStations);
 
             expect(removed).toEqual([{ id: "kd7b", name: "Unknown Station", stationsWithName: 0 }]);
-            expect(tags).toEqual({ station_161: "true" });
+            expect(tags).toEqual({ station_161: SECONDS });
         });
 
         it("doesn't store an old id again when OneSignal still lists its tag", async () => {
@@ -643,7 +654,7 @@ describe("notificationService", () => {
 
             await reconcile(async () => null);
 
-            expect(tags).toEqual({ station_kd7a: "true", station_163: "true" });
+            expect(tags).toEqual({ station_kd7a: "true", station_163: SECONDS });
             expect(storedIds()).toEqual(["kd7a", "163"]);
         });
 
@@ -665,7 +676,7 @@ describe("notificationService", () => {
 
         /** Like the SDK: every change sends all the tags, and OneSignal rejects them all if over 6. */
         const send = () => {
-            const on = Object.keys(localTags).filter((key) => localTags[key] === "true");
+            const on = Object.keys(localTags).filter((key) => localTags[key]);
             if (on.length <= 6) serverTags = on;
         };
         const givenDevice = (storedStations: string[], tagged: string[], listed = tagged) => {

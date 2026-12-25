@@ -22,5 +22,9 @@ We decided that a Rise sends at most two Notifications: one at Warning if the Ra
 - The numbers come from one season with only 30 river Warning-to-Danger cases. They are starting values, to be reviewed against History. 0.5 m/h is deliberately a first try.
 - The 6-hour limit on sharing exists because some Stations sit at Danger for days. Without it, one stuck Station would silence its neighbours.
 - Stations without coordinates never share.
+- A Station that hovers at Warning, or whose high tides keep reaching it, never ends its Rise. So a Rise may send Danger again 24 hours after the last one, but only if the Station has been below Danger in between. A Station that stays at Danger still never repeats.
+- Each `station_{id}` tag holds the time the device subscribed, because someone who subscribes after a nearby Station's Notification was not reached by it. Older tags hold "true" and are treated as subscribed long ago. Senders must match on the tag existing: matching on "true", as before this decision, misses every newer Subscription.
 - A missing or Stale Reading does not count as "below Warning", so a Station that stops reporting keeps its Rise open.
+- Gaps of 45 to 60 minutes between Readings are routine, so a silent Station pauses the 6 or 24 hours rather than restarting them. Only a silence of about 3 hours, the length of the Trend, starts them again.
+- "Already sent one" is worked out from tags. Someone whose nearby message was itself held back by a third, farther Station still gets the new one. Where the tags cannot settle it, or it would take over 200 filters, we send: a repeat is better than silence at Danger.
 - Some Rises jump straight to Danger between two Readings (20 of 133 in the sample) and can only send the Danger Notification.

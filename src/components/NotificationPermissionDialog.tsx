@@ -25,7 +25,7 @@ export default function NotificationPermissionDialog({
                     <DialogTitle>Enable Flood Notifications</DialogTitle>
                     <DialogDescription>
                         You&apos;ll receive a push notification when this station
-                        reaches Danger level. Notifications are rare - typically during
+                        is rising fast at Warning level, or reaches Danger level. Notifications are rare - typically during
                         heavy rain seasons.
                     </DialogDescription>
                 </DialogHeader>

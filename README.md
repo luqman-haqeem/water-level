@@ -38,8 +38,8 @@ Check it out live: [Water Level Monitoring System](https://riverlevel.netlify.ap
 1. A Cloudflare Worker (`wl-sync`) reads the JPS Selangor API on a cron, skipping unchanged data.
 2. It publishes `stations.json`, `trends.json` and `meta.json` to a Cloudflare R2 bucket served from `VITE_SNAPSHOT_BASE_URL` — the public URL of the bucket (an `https://pub-<hash>.r2.dev` subdomain, or `cdn.<domain>` once a custom domain is attached). A second Worker (`wl-cameras`) owns `cameras.json` and mirrors CCTV frames to `cam/{id}.jpg`. The shape of these files is defined once, in `convex/lib/snapshotContract.ts`.
 3. The frontend reads only those static files (ETag-polled every 2 minutes, cached in localStorage and the service worker), so the site stays up when JPS is down and costs nothing under a traffic spike. The browser never connects to Convex.
-4. `wl-sync` sends the Danger push notifications (OneSignal).
-5. If `wl-sync` stops publishing for 45 minutes, the Convex Standby publishes the same files until it recovers. It sends no notifications.
+4. `wl-sync` sends the push notifications (OneSignal): "get ready" at Warning when the river is rising fast, and "act now" at Danger. See `docs/adr/0004-notify-once-per-rise.md`.
+5. If `wl-sync` stops publishing for 45 minutes, the Convex Standby publishes the same files until it recovers, and sends the notifications.
 
 See `workers/README.md` and `docs/superpowers/plans/2026-09-02-cloudflare-workers-migration.md`.
 

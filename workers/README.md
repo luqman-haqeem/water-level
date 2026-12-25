@@ -73,7 +73,7 @@ Staging is deployed by hand: `npx wrangler deploy --env staging --config workers
 ## Secrets
 
 `ONESIGNAL_APP_ID` and `ONESIGNAL_REST_API_KEY`. Both are optional — without them the
-sync runs normally and skips danger alerts with a warning, so a staging deployment
+sync runs normally and skips Notifications with a warning, so a staging deployment
 needs no credentials.
 
 - **Deployed:** set them in the Cloudflare dashboard (Workers & Pages > the Worker >
