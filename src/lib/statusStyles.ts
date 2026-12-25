@@ -2,7 +2,7 @@ import type { Status } from "../../convex/lib/stationRules";
 
 /**
  * The one place the web app maps a Status to its classes. Every web view reads its
- * Status colours from here. The OG card and Notifications keep their own (ADR-0002).
+ * Status colours from here. Notifications keep their own (ADR-0002).
  */
 
 /** The dot shown beside a Status wherever Statuses are listed with their counts. */

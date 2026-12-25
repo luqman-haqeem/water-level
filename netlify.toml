@@ -2,6 +2,12 @@
   command = "npm run build"
   publish = "dist"
 
+# The station link-preview cards. resvg is a native module, so it can't be bundled, and
+# the fonts are read from disk at runtime.
+[functions."og-image"]
+  external_node_modules = ["@resvg/resvg-js"]
+  included_files = ["netlify/assets/fonts/*.ttf"]
+
 [build.environment]
   NODE_VERSION = "22"
   # VITE_SNAPSHOT_BASE_URL and VITE_SITE_URL are set in the Netlify dashboard.

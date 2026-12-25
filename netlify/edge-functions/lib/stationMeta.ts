@@ -1,7 +1,7 @@
 // Pure helpers for the station-meta edge function. No Deno/Netlify imports so
 // they run under Vitest too.
 
-import { STATUS_LABEL, evaluateStation } from "../../../convex/lib/stationRules.ts";
+import { titleCase } from "../../lib/ogCard.ts";
 import type { PublishedStation } from "../../../convex/lib/snapshotContract.ts";
 
 export const CRAWLER_UA =
@@ -13,7 +13,7 @@ export function isCrawler(userAgent: string | null): boolean {
 
 export type StationForMeta = Pick<
     PublishedStation,
-    "id" | "station_name" | "districts" | "current_levels" | "station_status"
+    "id" | "station_name" | "districts"
 >;
 
 export function escapeHtml(text: string): string {
@@ -26,22 +26,18 @@ export function escapeHtml(text: string): string {
 }
 
 /**
- * One-line summary for link previews. The label is the shown Status (#114), so a
- * Stale or Offline Station's preview says "No data" rather than its last Status.
+ * One-line summary for link previews. Chat apps keep a preview for as long as the
+ * message exists, so it never states a Reading or a Status.
  */
-export function describeStation(station: StationForMeta, now: number): string {
-    const district = station.districts?.name ? ` · ${station.districts.name} district` : "";
-    const levels = station.current_levels;
-    if (!levels) return `No recent reading${district}`;
-    const label = STATUS_LABEL[evaluateStation(station, now).status];
-    return `Current water level: ${levels.current_level.toFixed(2)} m · ${label}${district}`;
+export function describeStation(station: StationForMeta): string {
+    const district = station.districts?.name ? ` · ${titleCase(station.districts.name)} district` : "";
+    return `Tap for the latest water level${district}`;
 }
 
 export function buildStationMetaHtml(input: {
     siteUrl: string;
     stationId: string;
     station: StationForMeta | null;
-    now: number;
 }): string {
     const siteUrl = input.siteUrl.replace(/\/+$/, "");
     const pageUrl = `${siteUrl}/stations/${encodeURIComponent(input.stationId)}`;
@@ -50,7 +46,7 @@ export function buildStationMetaHtml(input: {
         ? `${input.station.station_name} - River Water Level`
         : "River Water Level";
     const description = input.station
-        ? describeStation(input.station, input.now)
+        ? describeStation(input.station)
         : "Current river water levels across Selangor.";
 
     const tag = (attrs: string) => `<meta ${attrs}>`;
