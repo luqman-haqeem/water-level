@@ -1,60 +1,26 @@
 /**
- * Danger notifications.
+ * Sending Notifications.
  *
- * Subscriber state lives in OneSignal as `station_{id}` tags, not in any database we
- * own, so this is a single POST with a tag filter — there is no recipient list to
- * migrate. The only state we keep is the per-station cooldown.
+ * Subscriptions live in OneSignal as `station_{id}` tags, not in any database we own, so
+ * each Notification is a single POST with tag filters (`audience.ts`). The only state we
+ * keep is what each Rise has already sent (`rises.ts`).
  */
 
-import { evaluateStation, type PublishedStation } from "./shared";
+import { audienceFor, type OneSignalFilter } from "./audience";
+import {
+    advanceRises,
+    alreadySent,
+    dueNotifications,
+    nearbyNotifications,
+    readRises,
+    writeRises,
+    type DueNotification,
+} from "./rises";
+import { describeRise, formatMetres, statusLevel, type PublishedStation, type Trends } from "./shared";
 import type { FetchLike, StateStore } from "./ports";
 
-export const COOLDOWN_SECONDS = 3600;
-
-export type NotifiableStation = Pick<PublishedStation, "id" | "station_name" | "station_status" | "current_levels">;
-
-export function buildNotificationPayload(args: {
-    appId: string;
-    stationId: string;
-    stationName: string;
-    siteUrl: string;
-    /** Send time in epoch ms, carried in the URL so the app can report time-to-open. */
-    sentAt: number;
-}) {
-    return {
-        app_id: args.appId,
-        // One tag, no OR over merged duplicate ids as the Convex sender had: those were
-        // Convex document ids, Stations are now keyed on the JPS id (one entry per JPS
-        // station, so no duplicates). Devices subscribed before the cutover may still carry
-        // the old tags, which match nothing here; the app moves them to JPS ids the next
-        // time it is opened (#143).
-        filters: [
-            { field: "tag" as const, key: `station_${args.stationId}`, value: "true", relation: "=" as const },
-        ],
-        headings: { en: "Danger Level Alert" },
-        contents: { en: `${args.stationName} has reached Danger level. Check the app for details.` },
-        // Attribution params read by trackAlertOpenFromUrl to fire `alert_opened`; keep
-        // the names in sync with ALERT_URL_PARAMS in src/lib/analytics.ts. Only Danger
-        // (3) ever sends a Notification.
-        url: `${args.siteUrl}/stations/${args.stationId}?src=alert&level=3&sent=${args.sentAt}`,
-    };
-}
-
-/**
- * Stations the Station rules say can notify: shown Status Danger, so neither Stale nor
- * Offline.
- *
- * The Stale guard matters more than it looks: JPS keeps serving a station's last
- * reading after its telemetry dies, so without it a gauge that flatlined above the
- * danger threshold would re-alert every hour, forever, and teach people to ignore the
- * alerts that matter. The Offline guard keeps a Station JPS has stopped vouching for
- * silent (ADR-0001).
- */
-export function stationsToNotify<S extends NotifiableStation>(stations: S[], now: number): S[] {
-    return stations.filter((s) => evaluateStation(s, now).canNotify);
-}
-
-const cooldownKey = (stationId: string) => `notif:${stationId}`;
+/** Longest wait for one request: what was sent is only recorded once all have finished. */
+const SEND_TIMEOUT_MS = 10_000;
 
 /** Credentials for the OneSignal REST API. */
 export interface OneSignalConfig {
@@ -63,7 +29,7 @@ export interface OneSignalConfig {
 }
 
 export interface NotifyPorts {
-    /** Holds the `notif:{id}` cooldowns. The same store the sync state lives in. */
+    /** Holds the Rises. The same store the sync state lives in. */
     state: StateStore;
     fetch: FetchLike;
     /** Absent on a deployment without OneSignal secrets: Notifications are skipped. */
@@ -72,84 +38,126 @@ export interface NotifyPorts {
     now: () => number;
 }
 
+export interface NotifyResult {
+    sent: number;
+    /** Called for by a Reading, but already sent this Rise or not safe to send. */
+    skipped: number;
+    /** False when what was sent could not be recorded, so the next cycle may repeat it. */
+    recorded: boolean;
+}
+
+function buildNotificationPayload(args: {
+    appId: string;
+    due: DueNotification;
+    filters: OneSignalFilter[];
+    siteUrl: string;
+    /** Send time in epoch ms, carried in the URL so the app can report time-to-open. */
+    sentAt: number;
+}) {
+    const { station, status } = args.due;
+    return {
+        app_id: args.appId,
+        filters: args.filters,
+        ...wording(args.due),
+        // Attribution params read by trackAlertOpenFromUrl to fire `alert_opened`; keep
+        // the names in sync with ALERT_URL_PARAMS in src/lib/analytics.ts.
+        url: `${args.siteUrl}/stations/${station.id}?src=alert&level=${statusLevel(status)}&sent=${args.sentAt}`,
+    };
+}
+
+function wording({ station, status, rise }: DueNotification) {
+    const rose = rise && describeRise(rise);
+    if (status === "Danger") {
+        return {
+            headings: { en: `Danger: ${station.station_name}` },
+            contents: { en: `The river has reached Danger level. ${rose ? `${rose}. ` : ""}Act now.` },
+        };
+    }
+    const toDanger = (station.danger_water_level ?? 0) - station.current_levels!.current_level;
+    const now = toDanger > 0 ? `, now ${formatMetres(toDanger)} below Danger` : "";
+    return {
+        headings: { en: `River rising fast: ${station.station_name}` },
+        contents: { en: `${rose}${now}. Get ready to move.` },
+    };
+}
+
 /**
- * Sends danger alerts, one station at a time, respecting a one-hour per-station
- * cooldown.
+ * Sends what the Stations' current Readings call for and their Rises have not sent yet.
  *
- * The cooldown is a key with a TTL rather than a logged timestamp we compare
- * against: expiry is the storage's job, so the window cannot drift or be mis-compared,
- * and nothing accumulates that later needs pruning.
- *
- * The key is written only after OneSignal accepts the request — a failed send must not
- * silence the station for an hour. A cooldown that cannot be read counts as running:
- * sending blind would re-send every cycle for as long as the store is down.
+ * One at a time, because each message leaves out people an earlier one reached. A message
+ * is remembered only after OneSignal accepts it, so a failed send silences nobody. Rises
+ * that cannot be read send nothing: sending blind would repeat everything every cycle for
+ * as long as the store is down.
  */
-export async function notifyDangerStations(
-    stations: NotifiableStation[],
+export async function sendNotifications(
+    stations: PublishedStation[],
+    trends: Trends,
     ports: NotifyPorts
-): Promise<{ sent: number; skipped: number }> {
+): Promise<NotifyResult> {
     const { state, oneSignal, now } = ports;
+    const due = dueNotifications(stations, trends, now());
     if (!oneSignal) {
-        if (stations.length > 0) {
-            console.warn("OneSignal not configured; skipping danger notifications");
-        }
-        return { sent: 0, skipped: stations.length };
+        if (due.length > 0) console.warn(`OneSignal not configured; skipping ${due.length} Notification(s)`);
+        return { sent: 0, skipped: due.length, recorded: true };
     }
 
+    let stored;
+    try {
+        stored = await readRises(state);
+    } catch (error) {
+        console.error(`Notification state unreadable; ${due.length} Notification(s) not sent:`, error);
+        return { sent: 0, skipped: due.length, recorded: true };
+    }
+
+    const rises = advanceRises(stored, stations, trends, now());
     let sent = 0;
     let skipped = 0;
-
-    for (const station of stationsToNotify(stations, now())) {
-        const key = cooldownKey(station.id);
-        try {
-            if ((await state.get(key)) !== null) {
-                skipped += 1;
-                continue;
-            }
-        } catch (error) {
-            console.error(`Cooldown for ${station.station_name} unreadable; not sending:`, error);
+    for (const notification of due) {
+        const { station, status } = notification;
+        const rise = rises[station.id];
+        if (alreadySent(rise, status)) {
             skipped += 1;
             continue;
         }
-
-        try {
-            const response = await ports.fetch("https://api.onesignal.com/notifications", {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json; charset=utf-8",
-                    Authorization: `Key ${oneSignal.restApiKey}`,
-                },
-                body: JSON.stringify(
-                    buildNotificationPayload({
-                        appId: oneSignal.appId,
-                        stationId: station.id,
-                        stationName: station.station_name,
-                        siteUrl: ports.siteUrl,
-                        sentAt: now(),
-                    })
-                ),
-            });
-
-            if (!response.ok) {
-                console.error(
-                    `OneSignal rejected the alert for ${station.station_name}: ${response.status} ${await response.text()}`
-                );
-                continue;
-            }
-
-        } catch (error) {
-            console.error(`Failed to send the Danger Notification for ${station.station_name}:`, error);
-            continue;
-        }
-
+        const audience = audienceFor(station.id, nearbyNotifications(notification, rises, stations, now()));
+        const at = now();
+        const payload = buildNotificationPayload({
+            appId: oneSignal.appId, due: notification, filters: audience.filters, siteUrl: ports.siteUrl, sentAt: at,
+        });
+        if (!(await send(payload, `${status} Notification for ${station.station_name}`, oneSignal, ports.fetch))) continue;
         sent += 1;
-        try {
-            await state.put(key, "1", { ttlSeconds: COOLDOWN_SECONDS });
-        } catch (error) {
-            // Sent, but the cooldown did not stick: the next cycle may send it again.
-            console.error(`Cooldown write failed for ${station.station_name}:`, error);
-        }
+        rises[station.id] = { ...rise, sent: { ...rise?.sent, [status]: { at, heldBackBy: audience.heldBackBy } } };
     }
 
-    return { sent, skipped };
+    // One write for the whole cycle, and only when something changed: KV allows 1,000 a day.
+    let recorded = true;
+    if (JSON.stringify(rises) !== JSON.stringify(stored)) {
+        try {
+            await writeRises(state, rises);
+        } catch (error) {
+            console.error("Notification state write failed; the next cycle may repeat a Notification:", error);
+            recorded = false;
+        }
+    }
+    return { sent, skipped, recorded };
+}
+
+/** Whether OneSignal accepted it. Failures are logged; the next published cycle tries again. */
+async function send(payload: object, what: string, oneSignal: OneSignalConfig, fetch: FetchLike): Promise<boolean> {
+    try {
+        const response = await fetch("https://api.onesignal.com/notifications", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json; charset=utf-8",
+                Authorization: `Key ${oneSignal.restApiKey}`,
+            },
+            body: JSON.stringify(payload),
+            signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
+        });
+        if (response.ok) return true;
+        console.error(`OneSignal rejected the ${what}: ${response.status} ${await response.text()}`);
+    } catch (error) {
+        console.error(`Failed to send the ${what}:`, error);
+    }
+    return false;
 }

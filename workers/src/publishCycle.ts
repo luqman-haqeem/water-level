@@ -17,7 +17,8 @@ import { coordinatesFromStations, fetchCoordinates, mergeCoordinates, readPublis
 import { mergeStations, reusedStations, shouldFetchCoordinates } from "./districtPlan";
 import { readCameras, type SnapshotReader } from "./snapshotFiles";
 import { indexCamerasByStation } from "./stationCameras";
-import { notifyDangerStations, stationsToNotify, type OneSignalConfig } from "./notify";
+import { sendNotifications, type OneSignalConfig } from "./notify";
+import { RISES_KEY, dueNotifications } from "./rises";
 import { HISTORY_CACHE_CONTROL, buildHistoryFile } from "./history";
 import type { FetchLike, SnapshotStore, StateStore } from "./ports";
 
@@ -42,7 +43,8 @@ import type { FetchLike, SnapshotStore, StateStore } from "./ports";
  *   not recorded, so the next cycle redoes the work, and a Notification never points at
  *   data the app cannot load.
  * - The state cannot be read: publish anyway as if there were no previous state, but
- *   send no Notifications. Without the cooldowns every cycle would re-send (ADR-0003).
+ *   send no Notifications. Without knowing what was already sent, every cycle would re-send
+ *   (ADR-0003).
  * - meta, state or History writes fail: carry on. The data is already safe.
  */
 
@@ -105,7 +107,7 @@ export interface CycleResult {
     /** Names of the Districts whose fetch failed this cycle. */
     failedDistricts: string[];
     notifications: { sent: number; skipped: number };
-    /** Keys (Snapshot objects or the sync-state key) that could not be written. */
+    /** Keys (Snapshot objects or state keys) that could not be written. */
     writeFailures: string[];
     error?: string;
 }
@@ -301,16 +303,18 @@ export async function runPublishCycle(ports: CyclePorts): Promise<CycleResult> {
     // 5. After publishing, never before: a Notification that points at data the app cannot
     // yet load is worse than one that arrives five seconds later.
     if (stateReadable) {
-        done.notifications = await notifyDangerStations(stations, {
+        const { sent, skipped, recorded } = await sendNotifications(stations, trends, {
             state,
             fetch: ports.fetch,
             oneSignal: config.oneSignal,
             siteUrl: config.siteUrl,
             now,
         });
+        done.notifications = { sent, skipped };
+        if (!recorded) writeFailures.push(RISES_KEY);
     } else {
-        const held = stationsToNotify(stations, now()).length;
-        console.error(`${held} Danger Notification(s) skipped: cooldowns unreadable`);
+        const held = dueNotifications(stations, trends, now()).length;
+        console.error(`${held} Notification(s) skipped: state unreadable`);
         done.notifications = { sent: 0, skipped: held };
     }
 

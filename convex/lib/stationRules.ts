@@ -1,6 +1,6 @@
 /**
- * Station rules: the one place that decides a Station's shown Status, whether its
- * Reading is Stale, and whether it can send a Notification (#114, ADR-0002).
+ * Station rules: the one place that decides a Station's shown Status and whether its
+ * Reading is Stale (#114, ADR-0002). What notifies is in `workers/src/rises.ts`.
  *
  * Status is derived once, at publish time (`computeAlertLevel`), and published as
  * `alert_level`. Everything that depends on the current time is decided here, when
@@ -100,8 +100,6 @@ export interface StationEvaluation {
     reportedStatus: Status;
     isStale: boolean;
     isOffline: boolean;
-    /** Only a shown Danger notifies. Dedup and cooldown stay in the notifier. */
-    canNotify: boolean;
     /** From the last Reading's height, whether or not it is Stale. */
     thresholdDistance: ThresholdDistance;
 }
@@ -143,7 +141,6 @@ export function evaluateStation(station: StationRulesInput, now: number): Statio
         reportedStatus,
         isStale,
         isOffline,
-        canNotify: status === "Danger",
         thresholdDistance: thresholdDistance(station),
     };
 }

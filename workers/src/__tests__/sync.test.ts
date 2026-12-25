@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, vi, afterEach } from "vitest";
 import { env } from "cloudflare:test";
 import { runSync } from "../sync";
 import { JSON_CACHE_CONTROL, SNAPSHOT_KEYS } from "../shared";
+import { RISES_KEY, type Rises } from "../rises";
 import { SYNC_STATE_KEY, type SyncStateRow } from "../syncState";
 
 /**
@@ -35,7 +36,7 @@ function stubFetch() {
 
 beforeEach(async () => {
     await env.SYNC_STATE.delete(SYNC_STATE_KEY);
-    await env.SYNC_STATE.delete("notif:160");
+    await env.SYNC_STATE.delete(RISES_KEY);
     for (const k of Object.values(SNAPSHOT_KEYS)) await env.SNAPSHOT.delete(k);
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -66,7 +67,7 @@ describe("runSync (the Primary's adapter)", () => {
         expect((await runSync(env, { now: () => NOW + 300_000, retry })).outcome).toBe("unchanged");
     });
 
-    it("sends Notifications with the OneSignal secrets and keeps the cooldown in KV", async () => {
+    it("sends Notifications with the OneSignal secrets and remembers them in KV", async () => {
         const fetchFn = stubFetch();
         const withSecrets = { ...env, ONESIGNAL_APP_ID: "app", ONESIGNAL_REST_API_KEY: "key" } as Env;
 
@@ -76,12 +77,12 @@ describe("runSync (the Primary's adapter)", () => {
         const send = fetchFn.mock.calls.find(([u]) => String(u).startsWith("https://api.onesignal.com"))!;
         expect((send[1]!.headers as Record<string, string>).Authorization).toBe("Key key");
         expect(JSON.parse(send[1]!.body as string).url).toMatch(/^https:\/\/riverlevel\.netlify\.app\/stations\/160\?/);
-        expect(await env.SYNC_STATE.get("notif:160")).toBe("1");
+        expect((await env.SYNC_STATE.get<Rises>(RISES_KEY, "json"))!["160"].sent.Danger!.at).toBe(NOW);
     });
 
     it("skips Notifications without the OneSignal secrets", async () => {
         stubFetch();
         expect((await runSync(env, { now, retry })).notifications.sent).toBe(0);
-        expect(await env.SYNC_STATE.get("notif:160")).toBeNull();
+        expect(await env.SYNC_STATE.get(RISES_KEY)).toBeNull();
     });
 });

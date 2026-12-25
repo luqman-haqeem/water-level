@@ -1,8 +1,7 @@
 import { TrendingUp } from "lucide-react";
 import { useStationTrend } from "@/hooks/useWaterLevelHistory";
-import { formatMetres } from "@/lib/thresholds";
 import { cn } from "@/lib/utils";
-import { rateOfRise } from "../../convex/lib/rateOfRise";
+import { describeRise, rateOfRise } from "../../convex/lib/rateOfRise";
 import type { PublishedStation } from "../../convex/lib/snapshotContract";
 
 interface RateOfRiseProps {
@@ -24,7 +23,7 @@ export default function RateOfRise({ station, now, className }: RateOfRiseProps)
     return (
         <p className={cn("flex items-center gap-1 text-sm font-medium", className)}>
             <TrendingUp className="h-4 w-4 flex-shrink-0" aria-hidden="true" />
-            <span>{`Rose ${formatMetres(rise.metres)} in ${Math.round(rise.minutes)} min${upTo}`}</span>
+            <span>{`${describeRise(rise)}${upTo}`}</span>
         </p>
     );
 }

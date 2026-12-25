@@ -4,7 +4,7 @@ status: accepted
 
 # The Standby shares the Primary's state through Workers KV
 
-The Primary (the Worker) and the Standby (Convex) now run the same Publish Cycle (#115). That cycle needs state between runs: the sync-state row (JPS fingerprint, `failingSince`, `coordinatesFetchedAt`) and the per-Station Notification cooldowns. The Primary keeps both in Workers KV, which Convex has no binding for. We decided that the Standby reads and writes the same KV namespace through the Cloudflare REST API, so both publishers share one state and one set of cooldowns, and a handover between them needs no special case.
+The Primary (the Worker) and the Standby (Convex) now run the same Publish Cycle (#115). That cycle needs state between runs: the sync-state row (JPS fingerprint, `failingSince`, `coordinatesFetchedAt`) and the per-Station Notification cooldowns. (Since #139 the cooldowns are one record of what each Rise has sent, ADR-0004.) The Primary keeps both in Workers KV, which Convex has no binding for. We decided that the Standby reads and writes the same KV namespace through the Cloudflare REST API, so both publishers share one state and one set of cooldowns, and a handover between them needs no special case.
 
 ## Considered options
 

@@ -52,33 +52,30 @@ describe("isReadingStale", () => {
 });
 
 describe("evaluateStation", () => {
-    it("shows a fresh Danger Reading on an online Station as Danger, and lets it notify", () => {
+    it("shows a fresh Danger Reading on an online Station as Danger", () => {
         expect(evaluateStation(station(), NOW)).toMatchObject({
             status: "Danger",
             reportedStatus: "Danger",
             isStale: false,
             isOffline: false,
-            canNotify: true,
         });
     });
 
-    it("shows an Offline Station with a recent Danger Reading as Unknown, and never notifies", () => {
+    it("shows an Offline Station with a recent Danger Reading as Unknown", () => {
         expect(evaluateStation(station({ online: false }), NOW)).toMatchObject({
             status: "Unknown",
             reportedStatus: "Danger",
             isStale: false,
             isOffline: true,
-            canNotify: false,
         });
     });
 
-    it("shows a Stale Danger Reading as Unknown, and never notifies", () => {
+    it("shows a Stale Danger Reading as Unknown", () => {
         expect(evaluateStation(station({ ageMs: 46 * MIN }), NOW)).toMatchObject({
             status: "Unknown",
             reportedStatus: "Danger",
             isStale: true,
             isOffline: false,
-            canNotify: false,
         });
     });
 
@@ -87,19 +84,12 @@ describe("evaluateStation", () => {
             status: "Unknown",
             reportedStatus: "Unknown",
             isStale: true,
-            canNotify: false,
         });
     });
 
     it("shows a published -1 or an unrecognised alert_level as Unknown", () => {
         for (const alert of ["-1", "", "4", "danger", "constructor", "toString"]) {
             expect(evaluateStation(station({ alert }), NOW).status, alert).toBe("Unknown");
-        }
-    });
-
-    it("lets only Danger notify", () => {
-        for (const alert of ["0", "1", "2"]) {
-            expect(evaluateStation(station({ alert }), NOW).canNotify, alert).toBe(false);
         }
     });
 });

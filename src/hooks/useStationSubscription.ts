@@ -108,7 +108,7 @@ export function useStationSubscription({
             } else {
                 toast({
                     title: `\uD83D\uDD14 Subscribed to ${stationName}`,
-                    description: "You'll receive notifications when this station reaches Danger level",
+                    description: "You'll receive notifications when this station is rising fast at Warning level, or reaches Danger level",
                 });
             }
         } else if (result.reason === "denied") {

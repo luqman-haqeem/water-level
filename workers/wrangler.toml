@@ -17,7 +17,7 @@ binding = "SNAPSHOT"
 bucket_name = "riverlevel-snapshot"
 preview_bucket_name = "riverlevel-snapshot-dev"
 
-# Replaces the Convex `syncState` table and the `notificationLog` cooldown.
+# Replaces the Convex `syncState` table and the `notificationLog` table.
 # ~288 writes/day against the free plan's 1,000/day.
 [[kv_namespaces]]
 binding = "SYNC_STATE"

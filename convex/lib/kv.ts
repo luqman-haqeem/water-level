@@ -2,8 +2,8 @@ import type { FetchLike, StateStore } from "../../workers/src/ports";
 
 /**
  * The Primary's Workers KV namespace, reached from Convex over the Cloudflare REST API
- * (ADR-0003). Both publishers then share one sync state and one set of Notification
- * cooldowns, so a handover needs no special case.
+ * (ADR-0003). Both publishers then share one sync state and one record of the
+ * Notifications sent, so a handover needs no special case.
  */
 
 export interface KvConfig {

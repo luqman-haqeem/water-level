@@ -1,6 +1,6 @@
 /**
  * Rate of Rise: how fast the water at a Station is climbing (#138). Shown in the app
- * and meant for the Notification rules too (ADR-0004), so there is one calculation.
+ * and used by the Notification rules (ADR-0004), so there is one calculation.
  *
  * Pure, like `stationRules.ts`: callers pass `now` in; this module never reads the clock.
  */
@@ -96,4 +96,14 @@ function withoutUnconfirmedJumps(readings: readonly TrendReading[]): TrendReadin
 /** Metres from one Reading to a later one, to the millimetre: 3.3 - 3.2 is 0.0999... in floating point. */
 function metresBetween(from: TrendReading, to: TrendReading): number {
     return Math.round((to.currentLevel - from.currentLevel) * 1000) / 1000;
+}
+
+/** A height difference to the centimetre, without trailing zeros: "0.6 m", "0.25 m". */
+export function formatMetres(metres: number): string {
+    return `${Number(metres.toFixed(2))} m`;
+}
+
+/** "Rose 0.6 m in 45 min": the same words in the app and in a Notification. */
+export function describeRise(rise: Pick<RateOfRise, "metres" | "minutes">): string {
+    return `Rose ${formatMetres(rise.metres)} in ${Math.round(rise.minutes)} min`;
 }
