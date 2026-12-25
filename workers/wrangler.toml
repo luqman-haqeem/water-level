@@ -29,7 +29,7 @@ SITE_URL = "https://riverlevel.netlify.app"
 
 # Secrets, set with `wrangler secret put` — never in this file:
 #   ONESIGNAL_APP_ID, ONESIGNAL_REST_API_KEY
-# Danger alerts are skipped with a warning when either is missing, so a staging
+# Notifications are skipped with a warning when either is missing, so a staging
 # deployment without them syncs normally instead of failing.
 
 # Production schedule (cutover, #67). Same as staging; see the note on "SUN" there.

@@ -16,7 +16,7 @@ import {
     writeRises,
     type DueNotification,
 } from "./rises";
-import { describeRise, formatMetres, statusLevel, type PublishedStation, type Trends } from "./shared";
+import { describeRateOfRise, formatMetres, statusLevel, type PublishedStation, type Trends } from "./shared";
 import type { FetchLike, StateStore } from "./ports";
 
 /** Longest wait for one request: what was sent is only recorded once all have finished. */
@@ -65,8 +65,8 @@ function buildNotificationPayload(args: {
     };
 }
 
-function wording({ station, status, rise }: DueNotification) {
-    const rose = rise && describeRise(rise);
+function wording({ station, status, rateOfRise }: DueNotification) {
+    const rose = rateOfRise && describeRateOfRise(rateOfRise);
     if (status === "Danger") {
         return {
             headings: { en: `Danger: ${station.station_name}` },

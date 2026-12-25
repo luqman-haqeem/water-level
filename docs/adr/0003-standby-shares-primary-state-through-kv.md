@@ -15,4 +15,4 @@ The Primary (the Worker) and the Standby (Convex) now run the same Publish Cycle
 
 - Convex needs a Cloudflare API token scoped to editing Workers KV, plus the account and namespace ids. The Convex dev deployment points at the staging namespace and prod points at prod.
 - Standby cycles count against KV's free-plan budget of 1,000 writes a day. They only run during Primary blackouts, so the extra load is small.
-- A REST call can fail where a binding would not. In either publisher, a cycle that cannot read state still publishes the Snapshot, as if there were no previous state, but sends no Notifications. Without the cooldown it would re-send every cycle.
+- A REST call can fail where a binding would not. In either publisher, a cycle that cannot read state still publishes the Snapshot, as if there were no previous state, but sends no Notifications. Without knowing what was already sent it would re-send every cycle.

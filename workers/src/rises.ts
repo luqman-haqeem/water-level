@@ -90,7 +90,7 @@ export interface DueNotification {
     station: PublishedStation;
     status: NotifyingStatus;
     /** Always present at Warning; at Danger only when the Station is still climbing. */
-    rise: RateOfRise | null;
+    rateOfRise: RateOfRise | null;
 }
 
 /**
@@ -103,21 +103,21 @@ export function dueNotifications(stations: PublishedStation[], trends: Trends, n
     for (const station of stations) {
         const { status } = evaluateStation(station, now);
         if (status !== "Warning" && status !== "Danger") continue;
-        const rise = riseToCurrentReading(station, trends[station.id] ?? [], now);
-        if (status === "Warning" && !(rise && isFast(rise))) continue;
-        due.push({ station, status, rise });
+        const rate = rateToCurrentReading(station, trends[station.id] ?? [], now);
+        if (status === "Warning" && !(rate && isFast(rate))) continue;
+        due.push({ station, status, rateOfRise: rate });
     }
     return due.sort((a, b) => statusLevel(b.status) - statusLevel(a.status));
 }
 
 /** Null while the current Reading is an unconfirmed 1 m jump: it may be a sensor glitch. */
-function riseToCurrentReading(station: PublishedStation, trend: TrendPoint[], now: number): RateOfRise | null {
-    const rise = rateOfRise(station, trend, now);
-    return rise && rise.measuredTo === Date.parse(station.current_levels!.updated_at) ? rise : null;
+function rateToCurrentReading(station: PublishedStation, trend: TrendPoint[], now: number): RateOfRise | null {
+    const rate = rateOfRise(station, trend, now);
+    return rate && rate.measuredTo === Date.parse(station.current_levels!.updated_at) ? rate : null;
 }
 
-function isFast(rise: RateOfRise): boolean {
-    return rise.metres / (rise.minutes / 60) >= FAST_RISE_METRES_PER_HOUR;
+function isFast(rate: RateOfRise): boolean {
+    return rate.metres / (rate.minutes / 60) >= FAST_RISE_METRES_PER_HOUR;
 }
 
 /** Each message goes out once per Rise, and "get ready" never follows "act now". */
@@ -140,11 +140,13 @@ export function advanceRises(rises: Rises, stations: PublishedStation[], trends:
 
 /** The Rise after the Station's current Reading, or null when it is over. */
 function advanceRise(rise: Rise, station: PublishedStation, trend: TrendPoint[], now: number): Rise | null {
-    const { status } = evaluateStation(station, now);
-    if (status === "Unknown") return rise;
-    if (isAtLeastWarning(statusLevel(status))) return { sent: rise.sent };
+    // The reported Status, not the shown one: a Reading that arrives already Stale still
+    // tells us when the Station spoke. It can pause or restart the clock, never end a Rise.
+    const { reportedStatus, isStale, isOffline } = evaluateStation(station, now);
+    const at = Date.parse(station.current_levels?.updated_at ?? "");
+    if (isOffline || reportedStatus === "Unknown" || !Number.isFinite(at)) return rise;
+    if (isAtLeastWarning(statusLevel(reportedStatus))) return { sent: rise.sent };
 
-    const at = Date.parse(station.current_levels!.updated_at);
     const previous = trend.filter((p) => p.timestamp < at).sort((a, b) => b.timestamp - a.timestamp)[0];
     // No previous Reading means hours of silence (the Trend holds three), so start again.
     if (rise.belowSince === undefined || !previous || isAtLeastWarning(previous.alertLevel)) {
@@ -159,7 +161,7 @@ function advanceRise(rise: Rise, station: PublishedStation, trend: TrendPoint[],
     const next = discount ? { ...rise, belowSince: rise.belowSince + silence, resumedAt: at } : rise;
 
     const overAfter = TIDAL_STATION_IDS.has(station.id) ? TIDAL_RISE_OVER_AFTER_MS : RISE_OVER_AFTER_MS;
-    return at - next.belowSince! >= overAfter ? null : next;
+    return !isStale && at - next.belowSince! >= overAfter ? null : next;
 }
 
 function isAtLeastWarning(level: number): boolean {

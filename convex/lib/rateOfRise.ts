@@ -104,6 +104,6 @@ export function formatMetres(metres: number): string {
 }
 
 /** "Rose 0.6 m in 45 min": the same words in the app and in a Notification. */
-export function describeRise(rise: Pick<RateOfRise, "metres" | "minutes">): string {
+export function describeRateOfRise(rise: Pick<RateOfRise, "metres" | "minutes">): string {
     return `Rose ${formatMetres(rise.metres)} in ${Math.round(rise.minutes)} min`;
 }

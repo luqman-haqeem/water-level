@@ -235,6 +235,32 @@ describe("when a Rise is over", () => {
         expect(s.inbox(101)).toEqual([act(101)]);
     });
 
+    it("does not count a silence that ends with a Reading arriving Stale", async () => {
+        const s = storm({ 101: 0, 201: 100 });
+        const late = (minute: number, waterLevel: number) => ({ waterLevel, lastUpdate: jpsTime(START + minute * MIN) });
+        await s.at(0, { 101: DANGER });
+        await s.at(15, { 101: LOW });
+        await s.hold(30, 6 * HOUR + 15, { 201: LOW });
+        await s.at(6 * HOUR + 31, { 101: late(5 * HOUR + 45, LOW) });
+        await s.at(6 * HOUR + 32, { 101: late(6 * HOUR, LOW) });
+        await s.at(6 * HOUR + 33, { 101: late(6 * HOUR + 15, LOW) });
+        await s.at(6 * HOUR + 45, { 101: DANGER });
+        expect(s.inbox(101)).toEqual([act(101)]);
+    });
+
+    it("starts again after a Warning Reading that arrives Stale", async () => {
+        const s = storm({ 101: 0 });
+        const late = (minute: number, waterLevel: number) => ({ waterLevel, lastUpdate: jpsTime(START + minute * MIN) });
+        await s.at(0, { 101: DANGER });
+        await s.hold(15, 5 * HOUR, { 101: LOW });
+        await s.at(6 * HOUR + 1, { 101: late(5 * HOUR + 15, WARNING) });
+        await s.at(6 * HOUR + 16, { 101: late(5 * HOUR + 30, LOW) });
+        await s.at(6 * HOUR + 17, { 101: late(6 * HOUR, LOW) });
+        await s.at(6 * HOUR + 18, { 101: LOW });
+        await s.at(6 * HOUR + 30, { 101: DANGER });
+        expect(s.inbox(101)).toEqual([act(101)]);
+    });
+
     it("still ends for a Station that only reports hourly", async () => {
         const s = storm({ 101: 0 });
         await s.at(0, { 101: DANGER });

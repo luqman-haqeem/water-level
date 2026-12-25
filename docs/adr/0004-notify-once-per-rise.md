@@ -23,6 +23,6 @@ We decided that a Rise sends at most two Notifications: one at Warning if the Ra
 - The 6-hour limit on sharing exists because some Stations sit at Danger for days. Without it, one stuck Station would silence its neighbours.
 - Stations without coordinates never share.
 - A missing or Stale Reading does not count as "below Warning", so a Station that stops reporting keeps its Rise open.
-- Gaps of 45 to 60 minutes between Readings are routine, so a silent Station pauses the 6 or 24 hours rather than restarting them. Only a silence longer than the Trend (3 hours) starts them again.
+- Gaps of 45 to 60 minutes between Readings are routine, so a silent Station pauses the 6 or 24 hours rather than restarting them. Only a silence of about 3 hours, the length of the Trend, starts them again.
 - "Already sent one" is worked out from tags. Someone whose nearby message was itself held back by a third, farther Station still gets the new one. Where the tags cannot settle it, or it would take over 200 filters, we send: a repeat is better than silence at Danger.
 - Some Rises jump straight to Danger between two Readings (20 of 133 in the sample) and can only send the Danger Notification.

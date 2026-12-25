@@ -36,15 +36,16 @@ type Branch = ReadonlyMap<string, boolean>;
  */
 export function audienceFor(stationId: string, nearby: NearbyNotification[]): Audience {
     let branches: Branch[] = [new Map([[stationId, true]])];
+    const heldBackBy = new Set<string>();
     // Those that held nobody back first: they rule out the most branches.
     for (const other of [...nearby].sort((a, b) => a.heldBackBy.length - b.heldBackBy.length)) {
-        branches = branches.flatMap((branch) => notReachedBy(other, branch));
-        if (toFilters(branches).length > MAX_FILTERS) {
-            // Leave out only watchers of Stations whose message surely reached them.
-            return audienceFor(stationId, nearby.filter((n) => n.heldBackBy.length === 0));
-        }
+        const next = branches.flatMap((branch) => notReachedBy(other, branch));
+        // Does not fit: its watchers may hear this one too. Try the rest.
+        if (toFilters(next).length > MAX_FILTERS) continue;
+        branches = next;
+        heldBackBy.add(other.stationId);
     }
-    return { filters: toFilters(branches), heldBackBy: [...new Set(nearby.map((n) => n.stationId))] };
+    return { filters: toFilters(branches), heldBackBy: [...heldBackBy] };
 }
 
 /** Splits a branch into the ways its devices can have missed the nearby Notification. */

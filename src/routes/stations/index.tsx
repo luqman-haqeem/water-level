@@ -261,7 +261,7 @@ export function StationsRoute() {
                     {subscribedIds.length === 0 && !isLoadingStations && (
                         <div className="mb-4 px-1 text-sm text-muted-foreground flex items-center gap-2">
                             <BellIcon size="sm" />
-                            <span>Tap the bell on any station to watch it and get Danger notifications</span>
+                            <span>Tap the bell on any station to watch it and get notifications when it is rising fast at Warning level, or reaches Danger level</span>
                         </div>
                     )}
 
