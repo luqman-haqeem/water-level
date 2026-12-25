@@ -3,13 +3,24 @@
  *
  * Subscriber state lives in OneSignal as `station_{id}` tags, not in any database we
  * own, so this is a single POST with a tag filter — there is no recipient list to
- * migrate. The only state we keep is the per-station cooldown.
+ * migrate. The only state we keep is the per-station cooldown and the list of Stations
+ * whose last send failed.
  */
 
 import { evaluateStation, type PublishedStation } from "./shared";
 import type { FetchLike, StateStore } from "./ports";
 
 export const COOLDOWN_SECONDS = 3600;
+
+/** Longest wait for one OneSignal request, so a stalled send cannot hold up the rest. */
+export const SEND_TIMEOUT_MS = 10_000;
+
+/**
+ * Ids of the Stations whose Notification was due but not sent, as a JSON array. A key of
+ * its own rather than a sync-state field: KV rejects a second write to the same key
+ * within a second, and the sync state is written just before the sends.
+ */
+export const UNSENT_KEY = "notif-unsent";
 
 export type NotifiableStation = Pick<PublishedStation, "id" | "station_name" | "station_status" | "current_levels">;
 
@@ -72,6 +83,33 @@ export interface NotifyPorts {
     now: () => number;
 }
 
+export interface NotifyResult {
+    sent: number;
+    skipped: number;
+    /** Ids of Stations that were due a Notification and did not get one: retry these. */
+    unsent: string[];
+}
+
+/** The Stations an earlier cycle could not notify. Throws when the store cannot be read. */
+export async function readUnsent(state: StateStore): Promise<string[]> {
+    const raw = await state.get(UNSENT_KEY);
+    if (raw === null) return [];
+    try {
+        const ids: unknown = JSON.parse(raw);
+        return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string") : [];
+    } catch {
+        return [];
+    }
+}
+
+/**
+ * Expires with the cooldown, so an entry left behind by a later successful send is still
+ * covered by that send's cooldown for as long as it exists.
+ */
+export async function writeUnsent(state: StateStore, ids: string[]): Promise<void> {
+    await state.put(UNSENT_KEY, JSON.stringify(ids), { ttlSeconds: COOLDOWN_SECONDS });
+}
+
 /**
  * Sends danger alerts, one station at a time, respecting a one-hour per-station
  * cooldown.
@@ -87,17 +125,18 @@ export interface NotifyPorts {
 export async function notifyDangerStations(
     stations: NotifiableStation[],
     ports: NotifyPorts
-): Promise<{ sent: number; skipped: number }> {
+): Promise<NotifyResult> {
     const { state, oneSignal, now } = ports;
     if (!oneSignal) {
         if (stations.length > 0) {
             console.warn("OneSignal not configured; skipping danger notifications");
         }
-        return { sent: 0, skipped: stations.length };
+        return { sent: 0, skipped: stations.length, unsent: [] };
     }
 
     let sent = 0;
     let skipped = 0;
+    const unsent: string[] = [];
 
     for (const station of stationsToNotify(stations, now())) {
         const key = cooldownKey(station.id);
@@ -109,12 +148,18 @@ export async function notifyDangerStations(
         } catch (error) {
             console.error(`Cooldown for ${station.station_name} unreadable; not sending:`, error);
             skipped += 1;
+            unsent.push(station.id);
             continue;
         }
 
+        // Covers the body read too. A send that times out may still have gone through, so its
+        // retry can repeat a Notification; missing a Danger one is worse.
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), SEND_TIMEOUT_MS);
         try {
             const response = await ports.fetch("https://api.onesignal.com/notifications", {
                 method: "POST",
+                signal: controller.signal,
                 headers: {
                     "Content-Type": "application/json; charset=utf-8",
                     Authorization: `Key ${oneSignal.restApiKey}`,
@@ -134,12 +179,15 @@ export async function notifyDangerStations(
                 console.error(
                     `OneSignal rejected the alert for ${station.station_name}: ${response.status} ${await response.text()}`
                 );
+                unsent.push(station.id);
                 continue;
             }
-
         } catch (error) {
             console.error(`Failed to send the Danger Notification for ${station.station_name}:`, error);
+            unsent.push(station.id);
             continue;
+        } finally {
+            clearTimeout(timer);
         }
 
         sent += 1;
@@ -151,5 +199,5 @@ export async function notifyDangerStations(
         }
     }
 
-    return { sent, skipped };
+    return { sent, skipped, unsent };
 }
