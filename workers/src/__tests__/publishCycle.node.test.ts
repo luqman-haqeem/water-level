@@ -341,6 +341,58 @@ describe.each([
         expect(h.byId()["201"].latitude).toBe(3.2);
     });
 
+    it.each([
+        ["null", null],
+        ["a string", "error"],
+        ["without an id", jpsStation(102, 1, { id: undefined })],
+        ["without a name", jpsStation(102, 1, { stationName: null })],
+    ])("skips a station record that is %s and publishes the rest", async (_, record) => {
+        const w = world();
+        w.districts![1] = { stations: [record, jpsStation(101, 1, danger)] };
+        const h = harness(w, { ...config, oneSignal: ONESIGNAL });
+
+        const result = await h.cycle();
+
+        expect(result).toMatchObject({ outcome: "published", failedDistricts: [], notifications: { sent: 1 } });
+        expect(Object.keys(h.byId())).toEqual(["101", "201"]);
+        expect(h.meta().status).toBe("ok");
+    });
+
+    it("treats a District with no usable station record as failed", async () => {
+        const w = world();
+        const h = harness(w, config);
+        await h.cycle();
+        advance(w, NOW + 15 * MIN);
+        w.districts![2] = { stations: [null] };
+
+        const result = await h.cycle(NOW + 15 * MIN);
+
+        expect(result).toMatchObject({ outcome: "published", stationsCount: 2, failedDistricts: ["D2"] });
+    });
+
+    it.each([
+        ["empty", []],
+        ["with a null row", [null]],
+        ["with a row that names no District", [{ allLastUpdated: "" }]],
+    ])("treats a summary %s as an outage, keeping the last Stations", async (_, summary) => {
+        const w = world();
+        const h = harness(w, config);
+        await h.cycle();
+        w.summary = summary;
+
+        const result = await h.cycle(NOW + 15 * MIN);
+
+        expect(result.outcome).toBe("upstream_error");
+        expect(h.stations()).toHaveLength(2);
+        expect(h.meta().status).toBe("upstream_error");
+    });
+
+    it("survives a District stamp that is not a string", async () => {
+        const w = world();
+        w.summary = [{ ...summaryRow(1), allLastUpdated: 5 }, summaryRow(2)];
+        expect((await harness(w, config).cycle()).outcome).toBe("published");
+    });
+
     it("treats a District answered without a stations list as failed", async () => {
         const w = world();
         const h = harness(w);

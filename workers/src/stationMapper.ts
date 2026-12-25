@@ -30,8 +30,10 @@ export function toSnapshotStation(
     coordinates: Coordinates = {},
     cameras: Record<string, PublishedStationCamera> = {}
 ): PublishedStation {
+    // Finite, not just non-null: a missing level compares false with every Threshold, which
+    // would classify it Normal.
     const currentWaterLevel =
-        station.waterLevel === null || station.waterLevel === NO_READING ? null : station.waterLevel;
+        Number.isFinite(station.waterLevel) && station.waterLevel !== NO_READING ? station.waterLevel : null;
 
     const thresholds = {
         normalLevel: parseThreshold(station.wlth_normal),

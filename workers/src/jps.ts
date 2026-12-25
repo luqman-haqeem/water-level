@@ -44,6 +44,18 @@ const FETCH_OPTS: FetchRetryOptions = { timeoutMs: 20_000, retries: 1, backoffMs
  */
 export type RetryOverrides = Partial<FetchRetryOptions>;
 
+/** Names its District. Without that there is nothing to fetch or to file Stations under. */
+const isSummaryRow = (row: JpsDistrictSummary | null) =>
+    Number.isInteger(row?.districtId) && typeof row?.district === "string";
+
+/** Has an identity. Anything else may be missing: the mapper reads that as unknown. */
+const isStationRecord = (record: JpsStation | null) =>
+    Number.isInteger(record?.id) && typeof record?.stationName === "string";
+
+/**
+ * Throws unless every row names its District, and on an empty list: the cycle then treats
+ * it as an outage and keeps the last Stations, where publishing would drop them.
+ */
 export async function fetchSummary(
     baseUrl: string,
     retry: RetryOverrides = {}
@@ -54,6 +66,8 @@ export async function fetchSummary(
     });
     const parsed: unknown = await res.json();
     if (!Array.isArray(parsed)) throw new Error("JPS summary response is not an array");
+    if (parsed.length === 0) throw new Error("JPS summary response is empty");
+    if (!parsed.every(isSummaryRow)) throw new Error("JPS summary response has a malformed row");
     return parsed as JpsDistrictSummary[];
 }
 
@@ -90,7 +104,14 @@ export async function fetchAllDistricts(
                 const body = (await res.json()) as { stations?: JpsStation[] };
                 // Not an empty District: publishing it as one would drop its Stations.
                 if (!Array.isArray(body.stations)) throw new Error("JPS response has no stations list");
-                return { districtId: d.districtId, districtName: d.district, stations: body.stations };
+                // One bad record must not cost the District, or every District, its update.
+                const stations = body.stations.filter(isStationRecord);
+                const malformed = body.stations.length - stations.length;
+                if (malformed > 0) {
+                    if (stations.length === 0) throw new Error("JPS response has no usable station record");
+                    console.warn(`Skipped ${malformed} malformed station record(s) in district ${d.districtId}`);
+                }
+                return { districtId: d.districtId, districtName: d.district, stations };
             } catch (error) {
                 const message = error instanceof Error ? error.message : String(error);
                 console.warn(`Failed to fetch district ${d.districtId}: ${message}`);

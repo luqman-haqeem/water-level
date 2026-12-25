@@ -50,7 +50,7 @@ function parseJpsDateToUtcMs(jpsDate: string): number | null {
  * fresh (#100).
  */
 export function parseJpsDateToIso(jpsDate: string | null | undefined): string | null {
-    if (!jpsDate) return null;
+    if (!jpsDate || typeof jpsDate !== "string") return null;
     const utcMs = parseJpsDateToUtcMs(jpsDate.trim());
     if (utcMs === null || Number.isNaN(utcMs)) {
         console.warn(`Failed to convert JPS date "${jpsDate}"`);
