@@ -34,8 +34,9 @@
 #
 # Origins, and why each is needed:
 #   cdn.onesignal.com   - the OneSignal SDK is injected at runtime by
-#                         react-onesignal, and public/OneSignalSDKWorker.js
-#                         importScripts() the service-worker build from here.
+#                         react-onesignal, and public/sw-push.js (part of
+#                         sw.js) importScripts() the service-worker build from
+#                         here.
 #   *.onesignal.com     - SDK API calls and notification icons.
 #   *.r2.dev            - the snapshot read path. ALL public data now comes from
 #                         here: stations/cameras/trends/meta JSON via fetch
