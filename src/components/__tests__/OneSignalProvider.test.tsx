@@ -51,9 +51,16 @@ async function startApp() {
 }
 
 describe("OneSignalProvider's service worker (#157)", () => {
-    it("shares the app's worker, whatever the OneSignal dashboard is set to", async () => {
+    beforeEach(() => {
         localStorage.clear();
         tags = {};
+    });
+    afterEach(() => {
+        cleanup();
+        init = async () => {};
+    });
+
+    it("shares the app's worker, whatever the OneSignal dashboard is set to", async () => {
         const options = vi.fn();
         init = async (given) => options(given);
         await startApp();
@@ -66,8 +73,6 @@ describe("OneSignalProvider's service worker (#157)", () => {
                 serviceWorkerOverrideForTypical: true,
             })
         );
-        init = async () => {};
-        cleanup();
     });
 });
 

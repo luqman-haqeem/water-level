@@ -4,11 +4,14 @@ try {
     importScripts("https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.sw.js");
 } catch (error) {
     console.warn("[sw-push] OneSignal could not be loaded:", error);
-    // The OneSignal SDK registers this worker as sw.js?appId=...; the app registers plain
-    // sw.js. A worker installed without OneSignal never shows a Notification, so refuse to
-    // install under the SDK's URL: the browser keeps the worker it has, and the SDK tries
-    // again on the next start. Plain sw.js still installs, for offline use.
-    if (new URLSearchParams(self.location.search).has("appId")) {
-        self.addEventListener("install", (event) => event.waitUntil(Promise.reject(error)));
-    }
+    // A worker installed without OneSignal never shows a Notification. Refusing to install
+    // makes the browser keep the worker it has. So refuse if the device is subscribed, or
+    // if the OneSignal SDK is registering this (as sw.js?appId=...), because the SDK would
+    // take it for a working one. Otherwise install, for offline use.
+    const registeredByOneSignal = new URLSearchParams(self.location.search).has("appId");
+    const refuseIfNeeded = async () => {
+        const subscription = await self.registration.pushManager?.getSubscription();
+        if (registeredByOneSignal || subscription) throw error;
+    };
+    self.addEventListener("install", (event) => event.waitUntil(refuseIfNeeded()));
 }

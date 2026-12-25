@@ -4,8 +4,8 @@ export const SERVICE_WORKER = { file: "sw.js", scope: "/" };
 /**
  * Register the service worker, unless it is already there.
  *
- * OneSignal registers the same worker once Notifications are allowed, but under its own
- * URL (sw.js?appId=...&sdkVersion=...). Registering plain sw.js again would replace that
+ * The OneSignal SDK then registers the same worker again, under its own URL
+ * (sw.js?appId=...&sdkVersion=...). Registering plain sw.js again would replace that
  * one on every start, so any sw.js counts as registered. The browser checks it for
  * updates by itself on each page load.
  */
