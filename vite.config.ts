@@ -43,6 +43,9 @@ export default defineConfig(({ mode }) => {
             react(),
             VitePWA({
                 registerType: "autoUpdate",
+                // src/utils/registerServiceWorker.ts does it, as OneSignal registers
+                // the same worker under another URL.
+                injectRegister: false,
                 includeAssets: [
                     "favicon.ico",
                     "android-chrome-192x192.png",
@@ -75,6 +78,11 @@ export default defineConfig(({ mode }) => {
                     scope: "/",
                 },
                 workbox: {
+                    // autoUpdate only sets these when the plugin does the registering.
+                    skipWaiting: true,
+                    clientsClaim: true,
+                    // OneSignal's push handlers. One scope can only have one active worker.
+                    importScripts: ["/sw-push.js"],
                     // Cache the app shell (JS, CSS, HTML, images) with cache-first strategy
                     globPatterns: ["**/*.{js,css,html,ico,png,svg,woff,woff2}"],
 

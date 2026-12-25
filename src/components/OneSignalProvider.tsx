@@ -10,6 +10,7 @@ import {
     type RemovedSubscription,
 } from "@/services/notificationService";
 import { loadCurrentSnapshot } from "@/hooks/useSnapshot";
+import { SERVICE_WORKER } from "@/utils/registerServiceWorker";
 import NotificationHandler from "@/components/NotificationHandler";
 import { Button } from "@/components/ui/button";
 import {
@@ -75,7 +76,15 @@ export default function OneSignalProvider({
             return;
         }
 
-        OneSignal.init({ appId })
+        OneSignal.init({
+            appId,
+            // Use the app's worker: a second one for the same scope would compete with it.
+            path: "/",
+            serviceWorkerPath: SERVICE_WORKER.file,
+            serviceWorkerParam: { scope: SERVICE_WORKER.scope },
+            // Without this, the worker path set in the OneSignal dashboard wins.
+            serviceWorkerOverrideForTypical: true,
+        })
             .then(async () => {
                 oneSignalInitialized = true;
                 console.debug("[OneSignalProvider] OneSignal initialized");

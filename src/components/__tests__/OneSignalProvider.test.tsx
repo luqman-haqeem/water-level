@@ -7,10 +7,10 @@ vi.hoisted(() => {
 });
 
 let tags: Record<string, string> = {};
-let init = async () => {};
+let init: (options?: unknown) => Promise<void> = async () => {};
 vi.mock("react-onesignal", () => ({
     default: {
-        init: () => init(),
+        init: (options: unknown) => init(options),
         User: {
             getTags: () => ({ ...tags }),
             addTag: (key: string, value: string) => void (tags[key] = value),
@@ -49,6 +49,32 @@ async function startApp() {
         </OneSignalProvider>
     );
 }
+
+describe("OneSignalProvider's service worker (#157)", () => {
+    beforeEach(() => {
+        localStorage.clear();
+        tags = {};
+    });
+    afterEach(() => {
+        cleanup();
+        init = async () => {};
+    });
+
+    it("shares the app's worker, whatever the OneSignal dashboard is set to", async () => {
+        const options = vi.fn();
+        init = async (given) => options(given);
+        await startApp();
+        await waitFor(() =>
+            expect(options).toHaveBeenCalledWith({
+                appId: "app-id",
+                path: "/",
+                serviceWorkerPath: "sw.js",
+                serviceWorkerParam: { scope: "/" },
+                serviceWorkerOverrideForTypical: true,
+            })
+        );
+    });
+});
 
 describe("OneSignalProvider with pre-cutover Subscriptions (#143)", () => {
     beforeEach(() => {
