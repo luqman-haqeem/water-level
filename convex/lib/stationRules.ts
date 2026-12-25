@@ -6,8 +6,7 @@
  * `alert_level`. Everything that depends on the current time is decided here, when
  * the Snapshot is read. Callers pass `now` in; this module never reads the clock.
  *
- * Pure and dependency-free: it loads in workerd, Convex, Deno (the OG edge function)
- * and Vite. The Worker reaches it through `workers/src/shared.ts`.
+ * Pure and dependency-free: it loads in workerd, Convex and Vite. The Worker reaches it through `workers/src/shared.ts`.
  */
 
 /** A Reading older than this is Stale: three missed 15-minute sync cycles. */

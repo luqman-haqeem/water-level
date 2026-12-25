@@ -28,7 +28,7 @@ export default async (request: Request, context: Context) => {
         }
     }
 
-    return new Response(buildStationMetaHtml({ siteUrl, stationId, station, now: Date.now() }), {
+    return new Response(buildStationMetaHtml({ siteUrl, stationId, station }), {
         headers: {
             "content-type": "text/html; charset=utf-8",
             "cache-control": "public, s-maxage=300",
