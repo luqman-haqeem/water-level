@@ -80,9 +80,13 @@ One Station's situation from entering Warning or Danger until it has stayed belo
 _Avoid_: event, flood, incident, episode
 
 **Notification**:
-A push message telling subscribers that a Station is at Warning and rising fast ("get ready"), or has reached Danger ("act now"). A Rise sends each at most once, and Rises at nearby Stations share them.
+A push message telling subscribers that a Station is at Warning and rising fast ("get ready"), or has reached Danger ("act now"). A Rise sends each at most once, and Rises at nearby Stations share them. A person can also get one for their own Notify Height, which nearby Stations do not share.
 _Avoid_: alert, danger alert
 
 **Subscription**:
 A person's opt-in to receive Notifications for one Station.
 _Avoid_: alert subscription, follow
+
+**Notify Height**:
+A height in metres, below the Danger Threshold, that a person picks for one of their Subscriptions. They get a Notification of their own when the river climbs to it, on top of the usual ones. It never changes the Station's Status.
+_Avoid_: personal threshold, custom alert, trigger
