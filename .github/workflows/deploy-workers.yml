@@ -1,9 +1,9 @@
 name: Deploy Workers
 
-# Deploys the Primary (wl-sync) and the camera mirror (wl-cameras) on every push to
-# main that can change what they run. Until this existed they were deployed by hand,
-# so a merge could update the Standby (deploy-convex.yml) and leave the Primary on old
-# code: both publishers must run the same Publish Cycle (#115).
+# Deploys the Primary (wl-sync), the camera mirror (wl-cameras) and the Notify Height API
+# (wl-heights) on every push to main that can change what they run. Until this existed they
+# were deployed by hand, so a merge could update the Standby (deploy-convex.yml) and leave
+# the Primary on old code: both publishers must run the same Publish Cycle (#115).
 on:
   push:
     branches: [main]
@@ -55,6 +55,9 @@ jobs:
             config: workers/wrangler.toml
           - worker: wl-cameras
             config: workers/wrangler.cameras.toml
+          # Its D1 migrations are applied by hand first: workers/README.md (Notify Heights).
+          - worker: wl-heights
+            config: workers/wrangler.heights.toml
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

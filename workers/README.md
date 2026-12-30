@@ -38,8 +38,8 @@ cd workers && npx wrangler types
 
 ## Deploying
 
-`.github/workflows/deploy-workers.yml` deploys both Workers (`wl-sync` and `wl-cameras`,
-production configs) on every push to `main` that touches `workers/**`, the shared
+`.github/workflows/deploy-workers.yml` deploys the Workers (`wl-sync`, `wl-cameras` and
+`wl-heights`, production configs) on every push to `main` that touches `workers/**`, the shared
 modules under `convex/lib/**` and `convex/sync/**`, or `package-lock.json`. It runs the
 tests first, golden output included. Start a deploy by hand with
 `gh workflow run deploy-workers.yml`.
@@ -85,6 +85,30 @@ needs no credentials.
 **Do not add a `.dev.vars` file.** Wrangler accepts either, never both: when
 `.dev.vars` exists it wins and `.env` is excluded *entirely* rather than merged, which
 fails silently. This project uses `.env`.
+
+## Notify Heights (`wl-heights`)
+
+The API that saves people's Notify Heights (#81, ADR-0005): `src/heights/`, with its own
+`wrangler.heights.toml`. It is the only Worker the browser calls. The routes and the key are
+described at the top of `src/heights/index.ts`.
+
+The heights are in the D1 database `riverlevel` (`riverlevel-staging` for staging). To run
+it locally, with a local database and bucket:
+
+```bash
+npx wrangler d1 migrations apply riverlevel --local --config workers/wrangler.heights.toml
+npx wrangler dev --config workers/wrangler.heights.toml
+```
+
+Schema changes are new files in `migrations/heights/`. Apply them **before** deploying code
+that needs them:
+
+```bash
+npx wrangler d1 migrations apply riverlevel --remote --config workers/wrangler.heights.toml
+npx wrangler d1 migrations apply riverlevel-staging --remote --env staging --config workers/wrangler.heights.toml
+```
+
+`deploy-workers.yml` deploys the Worker itself, but never runs migrations.
 
 ## Bucket CORS
 
