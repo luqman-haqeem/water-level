@@ -1,0 +1,48 @@
+# wl-heights: saves people's Notify Heights (#81, ADR-0005).
+#
+# The only Worker the browser calls. Separate from wl-sync, so nothing that reaches a
+# public endpoint can slow down or break the Publish Cycle.
+name = "wl-heights"
+main = "src/heights/index.ts"
+compatibility_date = "2026-07-01"
+# There is no custom domain, so workers.dev is its address. Unlike the two cron Workers.
+workers_dev = true
+preview_urls = false
+
+[[d1_databases]]
+binding = "HEIGHTS"
+database_name = "riverlevel"
+database_id = "0df3049f-3e5d-4f28-a0de-e8f9b9e6085c"
+migrations_dir = "migrations/heights"
+
+# Read-only here: stations.json says which Stations exist and where Danger is.
+[[r2_buckets]]
+binding = "SNAPSHOT"
+bucket_name = "riverlevel-snapshot"
+
+# Per IP address and per Cloudflare location. Generous, because many phones on one mobile
+# network can share an address.
+[[ratelimits]]
+name = "RATE_LIMITER"
+namespace_id = "8101"
+simple = { limit = 60, period = 60 }
+
+# Deploy with: wrangler deploy --env staging --config workers/wrangler.heights.toml
+# Environments do not inherit bindings, so each one is repeated.
+[env.staging]
+name = "wl-heights-staging"
+
+[[env.staging.d1_databases]]
+binding = "HEIGHTS"
+database_name = "riverlevel-staging"
+database_id = "f8664e3f-22a9-45df-a1a0-83dfdef0e82a"
+migrations_dir = "migrations/heights"
+
+[[env.staging.r2_buckets]]
+binding = "SNAPSHOT"
+bucket_name = "riverlevel-snapshot-dev"
+
+[[env.staging.ratelimits]]
+name = "RATE_LIMITER"
+namespace_id = "8102"
+simple = { limit = 60, period = 60 }

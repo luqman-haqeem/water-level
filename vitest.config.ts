@@ -1,9 +1,9 @@
 import { defaultExclude, defineConfig } from "vitest/config";
 import path from "path";
 
-// Three projects: the existing app/Convex suite in jsdom, the Worker suite which
-// runs inside workerd (see workers/vitest.config.ts), and the Worker's plain-Node
-// suite. `npm run test` runs all three, so CI needs no change. The app project pins `include` explicitly — the default glob
+// Four projects: the existing app/Convex suite in jsdom, two Worker suites which run
+// inside workerd (workers/vitest.config.ts, and vitest.heights.config.ts for wl-heights),
+// and the Worker's plain-Node suite. `npm run test` runs them all, so CI needs no change. The app project pins `include` explicitly — the default glob
 // would otherwise sweep up workers/**, which cannot run in jsdom.
 export default defineConfig({
     test: {
@@ -28,6 +28,7 @@ export default defineConfig({
                 },
             },
             "./workers/vitest.config.ts",
+            "./workers/vitest.heights.config.ts",
             // The Publish Cycle and the other workerd-free Worker modules, in plain Node
             // with in-memory ports: fast, and proof they need no Cloudflare runtime.
             {
