@@ -24,6 +24,12 @@ vi.mock("@/utils/pushSupport", () => ({
     canReceivePush: () => mockCanReceivePush,
 }));
 
+let mockHeightsAvailable = false;
+vi.mock("@/services/notifyHeightService", () => ({
+    notifyHeightsAvailable: () => mockHeightsAvailable,
+    getNotifyHeight: () => null,
+}));
+
 const mockToast = vi.fn();
 vi.mock("@/hooks/use-toast", () => ({
     useToast: () => ({ toast: mockToast }),
@@ -155,6 +161,29 @@ describe("useStationSubscription", () => {
                 title: "🔔 Subscribed to Test Station",
                 description: "You'll receive notifications when this station is rising fast at Warning level, or reaches Danger level",
             });
+        });
+
+        it("then offers a Notify Height, which opens its dialog", async () => {
+            mockHeightsAvailable = true;
+            const heightStation = {
+                id: "ABC123", station_name: "Test Station", danger_water_level: 8, normal_water_level: 5, current_levels: null,
+            };
+            const { result } = renderSubscription({ heightStation });
+
+            await act(async () => result.current.toggle());
+            expect(result.current.dialogProps.heightOpen).toBe(false);
+            act(() => mockToast.mock.calls[0][0].action.props.onClick());
+            expect(result.current.dialogProps.heightOpen).toBe(true);
+
+            const atDanger = renderSubscription({ heightStation, status: "Danger" });
+            await act(async () => atDanger.result.current.toggle());
+            expect(mockToast.mock.calls[1][0].action).toBeDefined();
+
+            // Nothing to choose below this Danger.
+            const none = renderSubscription({ heightStation: { ...heightStation, danger_water_level: null } });
+            await act(async () => none.result.current.toggle());
+            expect(mockToast.mock.calls[2][0].action).toBeUndefined();
+            mockHeightsAvailable = false;
         });
 
         it("shows the Danger toast when the Status is Danger", async () => {

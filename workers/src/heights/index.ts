@@ -13,8 +13,7 @@
  *
  * Errors are `{ "error": "<code>" }`.
  */
-import { SNAPSHOT_KEYS, type PublishedStation, type StationsSnapshot } from "../shared";
-import { checkHeight } from "./limits";
+import { SNAPSHOT_KEYS, checkHeight, type PublishedStation, type StationsSnapshot } from "../shared";
 import { deleteHeight, hashKey, listHeights, moveToDevice, saveHeight } from "./store";
 
 export interface HeightsEnv {
@@ -104,7 +103,8 @@ async function putHeight(request: Request, env: HeightsEnv, keyHash: string, sta
     const saved = await saveHeight(env.HEIGHTS, {
         keyHash, stationId, deviceId: body.deviceId, height, armed: !alreadyReached, now: Date.now(),
     });
-    return saved ? Response.json({ stationId, height, alreadyReached }) : refuse(409, "limit-reached");
+    // Also true for a height saved again after it notified, while the river is below it.
+    return saved ? Response.json({ stationId, height, mustDropFirst: !saved.armed }) : refuse(409, "limit-reached");
 }
 
 /** Throws when the Snapshot cannot be read: that says nothing about whether the Station exists. */

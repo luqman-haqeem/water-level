@@ -9,13 +9,15 @@ directly.
 
 | Event | Properties | Fired from |
 |---|---|---|
-| `station_watched` | `stationId`, `district?`, `threshold?` (unused until #81) | `subscribeToStation`, once a push subscription is confirmed and the station was not already stored |
+| `station_watched` | `stationId`, `district?` | `subscribeToStation`, once a push subscription is confirmed and the station was not already stored |
 | `station_unwatched` | `stationId`, `daysWatched` (`null` for entries saved before this event existed) | `unsubscribeFromStation` (bell and My Stations) |
 | `permission_requested` | `stationId` | `subscribeToStation`, only when the browser prompt is actually shown (permission was `default`) |
 | `permission_granted` | `stationId` | after that prompt, when OneSignal reports opted in |
 | `permission_denied` | `stationId`, `dismissed` | after that prompt: `dismissed: false` = blocked, `true` = closed without choosing |
 | `ios_install_required_shown` | `stationId?` | `IosInstallDialog`, when an iOS browser tab taps the bell (#78) |
 | `alert_opened` | `stationId`, `alertLevel`, `minsSinceSent` | `/stations/$id` when the URL carries `?src=alert&level=…&sent=…`, `level` 2 for "get ready" or 3 for "act now", added by `buildNotificationPayload` in `workers/src/notify.ts`. The params are stripped after tracking. |
+| `notify_height_saved` / `notify_height_removed` | `stationId` (never the height: it hints at where someone lives) | `NotifyHeightDialog`, once the server confirmed the save, or when the person removes it. Not fired for the removal that comes with unsubscribing. |
+| `height_opened` | `stationId`, `minsSinceSent` | `/stations/$id` when the URL carries `?src=height&sent=…`, added by `workers/src/notifyHeights.ts`. Kept apart from `alert_opened`. |
 | `camera_opened` | `stationId?`, `cameraId?`, `source` | fullscreen camera on `/stations/$id` (`source: "station"`) and `/cameras` (`source: "cameras"`, no `stationId`) |
 | `location_granted` | — | `useLocation().requestLocation` |
 | `location_denied` | `reason`: `permission` \| `unsupported` | `useLocation().requestLocation` |
@@ -27,7 +29,7 @@ directly.
   only signal of which rivers people care about until subscriptions move server-side (#76).
 - **Funnel shape within a session**: bell → prompt → granted/denied, iOS install
   wall, camera and location usage.
-- **Push engagement**: how many alerts get opened, and how fast (`minsSinceSent`).
+- **Push engagement**: how many Notifications get opened, and how fast (`alert_opened`, `height_opened`).
 
 ## What it is *not* a source of truth for
 
@@ -39,7 +41,7 @@ directly.
   nine-month off-season decay cannot be measured here; measure it server-side (#76, #79).
 - **People.** `person_profiles: "identified_only"` and no `identify()` call means no
   person profiles exist; nothing person-level or cross-device works.
-- **Alert delivery.** `alert_opened` only counts taps that open the app. Sent and
+- **Alert delivery.** `alert_opened` and `height_opened` only count taps that open the app. Sent and
   delivered counts are in the OneSignal dashboard.
 - **Anything while PostHog is blocked.** Ad blockers and a missing `VITE_POSTHOG_KEY`
   drop events silently; `track()` never throws, so features are unaffected.

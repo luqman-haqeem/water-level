@@ -23,6 +23,7 @@ import { useLocation } from "@/hooks/useLocation";
 import { queryStations } from "@/lib/stationListQuery";
 import MiniTrendChart from "@/components/MiniTrendChart";
 import RateOfRise from "@/components/RateOfRise";
+import { NotifyHeightRow } from "@/components/NotifyHeight";
 import { useEffect } from "react";
 import { useStationSubscription } from "@/hooks/useStationSubscription";
 import { getSubscribedStationIds, UNKNOWN_STATION_NAME } from "@/services/notificationService";
@@ -94,12 +95,13 @@ export function StationDetailRoute() {
     const status: Status = evaluation?.status ?? "Unknown";
     const stale = evaluation?.isStale ?? false;
 
-    const { isSubscribed, isBlocked, toggle, dialogProps } = useStationSubscription({
+    const { isSubscribed, isBlocked, toggle, chooseHeight, dialogProps } = useStationSubscription({
         stationId: stationId || "",
         stationName: currentStation?.station_name || UNKNOWN_STATION_NAME,
         district: currentStation?.districts?.name,
         status,
         currentLevel: currentStation?.current_levels?.current_level,
+        heightStation: currentStation ?? undefined,
     });
 
     // Fetch full station list only for prev/next navigation (cached from list page visit)
@@ -351,6 +353,8 @@ export function StationDetailRoute() {
                             </span>
                         </div>
                     </div>
+
+                    {isSubscribed && <NotifyHeightRow station={currentStation} onEdit={chooseHeight} />}
 
                     {/* 2. Gauge — rendered directly */}
                     {currentStation.current_levels && (

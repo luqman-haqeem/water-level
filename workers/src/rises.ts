@@ -2,8 +2,8 @@
  * Rises: which Notifications are due, and what has already been said about each one
  * (#139, ADR-0004). Pure rules plus the one KV row they are kept in; `notify.ts` sends.
  */
+import { advanceBelowClock, type BelowClock } from "./belowClock";
 import {
-    READING_STALE_AFTER_MS,
     calculateDistance,
     evaluateStation,
     rateOfRise,
@@ -56,14 +56,10 @@ export interface SentNotification {
 }
 
 /** What has been sent for one Station's Rise, and how long it has been below Warning. */
-export interface Rise {
+export interface Rise extends BelowClock {
     sent: Partial<Record<NotifyingStatus, SentNotification>>;
     /** Set once the Station has been below Danger since its Danger Notification. */
     leftDanger?: true;
-    /** Reading time, epoch ms, moved later by any silence that must not count. */
-    belowSince?: number;
-    /** The Reading that ended the last such silence, so it is discounted only once. */
-    resumedAt?: number;
 }
 
 /**
@@ -176,21 +172,14 @@ function advanceRise(rise: Rise, station: PublishedStation, trend: TrendPoint[],
     if (rise.leftDanger || (rise.sent.Danger && reportedStatus !== "Danger")) kept.leftDanger = true;
     if (isAtLeastWarning(statusLevel(reportedStatus))) return kept;
 
-    const previous = trend.filter((p) => p.timestamp < at).sort((a, b) => b.timestamp - a.timestamp)[0];
-    // No previous Reading means hours of silence (the Trend holds three), so start again.
-    if (rise.belowSince === undefined || !previous || isAtLeastWarning(previous.alertLevel)) {
-        return { ...kept, belowSince: at };
-    }
+    const { belowSince, resumedAt } = advanceBelowClock(rise, at, trend, (p) => !isAtLeastWarning(p.alertLevel));
+    if (!isStale && at - belowSince >= overAfter(station.id)) return null;
+    return { ...kept, belowSince, ...(resumedAt !== undefined && { resumedAt }) };
+}
 
-    // A Reading speaks for the time until it is Stale. Silence after that does not count
-    // as below Warning, but does not start the clock again either: gaps of 45 to 60
-    // minutes are routine, and Rises would then hardly ever end.
-    const silence = at - previous.timestamp - READING_STALE_AFTER_MS;
-    const discount = silence > 0 && rise.belowSince < at && rise.resumedAt !== at;
-    const next = discount ? { ...rise, belowSince: rise.belowSince + silence, resumedAt: at } : rise;
-
-    const overAfter = TIDAL_STATION_IDS.has(station.id) ? TIDAL_RISE_OVER_AFTER_MS : RISE_OVER_AFTER_MS;
-    return !isStale && at - next.belowSince! >= overAfter ? null : next;
+/** How long the Station must stay below for its Rise to be over, or a Notify Height to be armed again. */
+export function overAfter(stationId: string): number {
+    return TIDAL_STATION_IDS.has(stationId) ? TIDAL_RISE_OVER_AFTER_MS : RISE_OVER_AFTER_MS;
 }
 
 function isAtLeastWarning(level: number): boolean {

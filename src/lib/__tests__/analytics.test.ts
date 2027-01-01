@@ -36,6 +36,16 @@ describe('trackAlertOpenFromUrl', () => {
         expect(window.location.pathname + window.location.search).toBe('/stations/abc?keep=1')
     })
 
+    it('counts opens from a Notify Height apart', () => {
+        const sent = 1_700_000_000_000
+        window.history.replaceState(null, '', `/stations/101?src=height&sent=${sent}`)
+
+        trackAlertOpenFromUrl('101', sent + 3 * 60_000)
+
+        expect(mockCapture.mock.calls).toEqual([['height_opened', { stationId: '101', minsSinceSent: 3 }]])
+        expect(window.location.search).toBe('')
+    })
+
     it('uses null for missing level/sent', () => {
         window.history.replaceState(null, '', '/stations/abc?src=alert')
 

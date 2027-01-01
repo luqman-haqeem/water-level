@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { runPublishCycle, type CycleConfig } from "../publishCycle";
 import { RISES_KEY } from "../rises";
-import { memorySnapshot, memoryState, routedFetch, type JpsWorld } from "./memoryPorts";
+import { PRIMARY, jpsTime, START, MIN, HOUR, LOW, WARNING, DANGER, storm } from "./storm";
 
 /**
  * Who is sent what, and when (#139, ADR-0004), seen from the outside: Readings go in
@@ -9,116 +8,6 @@ import { memorySnapshot, memoryState, routedFetch, type JpsWorld } from "./memor
  * filters are evaluated the way OneSignal documents them, so tests do not care how a
  * request is phrased.
  */
-
-const START = Date.parse("2026-09-05T00:00:00.000Z");
-const MIN = 60_000;
-const HOUR = 60;
-const PRIMARY: CycleConfig = {
-    jpsBaseUrl: "https://jps.test/api", siteUrl: "https://site.test",
-    oneSignal: { appId: "app", restApiKey: "key" }, publisher: "primary",
-};
-
-// Every test Station has Warning at 7 m and Danger at 7.5 m unless it says otherwise.
-const LOW = 5;
-const WARNING = 7.2;
-const DANGER = 8;
-const jpsStatus = (level: number) => (level >= 7.5 ? 3 : level >= 7 ? 2 : level >= 6.5 ? 1 : 0);
-
-const jpsTime = (ms: number) => {
-    const d = new Date(ms + 8 * HOUR * MIN);
-    const p = (n: number) => String(n).padStart(2, "0");
-    return `${p(d.getUTCDate())}/${p(d.getUTCMonth() + 1)}/${d.getUTCFullYear()} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}:00`;
-};
-
-type Filter = { operator: "OR" } | { field: "tag"; key: string; relation: "exists" | "not_exists" | ">"; value?: string };
-interface Message { filters: Filter[]; headings: { en: string }; contents: { en: string }; url: string }
-
-/** A Station a device watches, with the minute it subscribed, or just the id for a tag from before #139. */
-type Watch = number | { id: number; since: number };
-const watchOf = (w: Watch) => (typeof w === "number" ? { id: w, since: -Infinity } : w);
-
-/** OneSignal's documented semantics: filters are ANDed, and an OR starts a new branch. */
-function reaches(message: Message, watching: Watch[]): boolean {
-    const sentAt = Number(new URL(message.url).searchParams.get("sent"));
-    const tags = new Map(
-        watching.map(watchOf)
-            .map(({ id, since }) => ({ id, at: START + since * MIN }))
-            .filter(({ at }) => at <= sentAt)
-            .map(({ id, at }) => [`station_${id}`, Number.isFinite(at) ? String(at / 1000) : "true"])
-    );
-    let branch = true;
-    for (const f of message.filters) {
-        if ("operator" in f) {
-            if (branch) return true;
-            branch = true;
-        } else {
-            const value = tags.get(f.key);
-            branch &&= f.relation === ">" ? Number(value) > Number(f.value) : (value !== undefined) === (f.relation === "exists");
-        }
-    }
-    return branch;
-}
-
-/** Kilometres north of a fixed point, as JPS index coordinates. */
-const north = (km: number) => ({ latitude: String(3 + km / 111.195), longitude: "101.5" });
-
-/** Stations by id, each with its place in km along a line; null for one without coordinates. */
-function storm(places: Record<number, number | null>) {
-    let clock = START;
-    const world: JpsWorld = {
-        index: Object.entries(places).flatMap(([id, km]) => (km === null ? [] : [{ stationId: Number(id), ...north(km) }])),
-    };
-    const snapshot = memorySnapshot();
-    const state = memoryState(() => clock);
-    const jps = routedFetch(world);
-    const stations = new Map<number, Record<string, unknown>>();
-    const accepted: Message[] = [];
-
-    const s = {
-        world, snapshot, state, config: PRIMARY,
-        /**
-         * Runs a cycle at `minute`, after the given Stations report new heights. On the
-         * first one the rest report LOW: JPS lists every Station from the start, and
-         * coordinates are fetched only once a day.
-         */
-        async at(minute: number, levels: Record<number, number | Record<string, unknown>> = {}) {
-            clock = START + minute * MIN;
-            const unlisted = Object.keys(places).filter((id) => !stations.has(Number(id)));
-            const reports: typeof levels = { ...Object.fromEntries(unlisted.map((id) => [id, LOW])), ...levels };
-            for (const [key, value] of Object.entries(reports)) {
-                const id = Number(key);
-                const over = typeof value === "number" ? { waterLevel: value } : value;
-                const waterLevel = (over.waterLevel as number) ?? LOW;
-                stations.set(id, {
-                    id, stationId: key, stationName: `S${id}`, stationCode: "X", referenceName: "X", districtName: "D1",
-                    wlth_normal: 5, wlth_alert: 6.5, wlth_warning: 7, wlth_danger: 7.5, stationStatus: 1,
-                    latitude: "", longitude: "", waterlevelStatus: jpsStatus(waterLevel),
-                    lastUpdate: jpsTime(clock), ...over, waterLevel,
-                });
-            }
-            const stamp = jpsTime(clock);
-            world.summary = [{ districtId: 1, district: "D1", normal: 1, alert: 0, warning: 0, danger: 0, lastUpdated: stamp, allLastUpdated: stamp }];
-            world.districts = { 1: { stations: [...stations.values()] } };
-            const before = jps.oneSignalCalls().length;
-            const result = await runPublishCycle({
-                snapshot: snapshot.store, state: state.store, fetch: jps.fetch, config: s.config,
-                now: () => clock, retry: { sleep: async () => {} },
-            });
-            if (!world.oneSignal) {
-                accepted.push(...jps.oneSignalCalls().slice(before).map((c) => JSON.parse(c.init!.body as string) as Message));
-            }
-            return result;
-        },
-        /** The same heights every 15 minutes, from one minute to another inclusive. */
-        async hold(from: number, to: number, levels: Record<number, number>) {
-            for (let m = from; m <= to; m += 15) await s.at(m, levels);
-        },
-        /** Titles received, in order, by a device watching exactly these Stations. */
-        inbox: (...watching: Watch[]) => accepted.filter((m) => reaches(m, watching)).map((m) => m.headings.en),
-        messages: accepted,
-    };
-    return s;
-}
 
 const ready = (id: number) => `River rising fast: S${id}`;
 const act = (id: number) => `Danger: S${id}`;
@@ -433,7 +322,7 @@ describe("sharing between nearby Stations", () => {
         for (const [i, id] of ids.entries()) await s.at(i * 5, { [id]: DANGER });
 
         expect(s.messages).toHaveLength(40);
-        for (const m of s.messages) expect(m.filters.length).toBeLessThanOrEqual(200);
+        for (const m of s.messages) expect(m.filters!.length).toBeLessThanOrEqual(200);
         for (const id of ids) expect(s.inbox(id)).toEqual([act(id)]);
         // Sharing still works at that density, and far-apart Stations are both heard of.
         expect(s.inbox(101, 102)).toEqual([act(101)]);

@@ -28,4 +28,10 @@ export interface StateStore {
     put(key: string, value: string, options?: { ttlSeconds?: number }): Promise<void>;
 }
 
+/** A SQL database, as far as the cycle uses one. */
+export interface SqlDatabase {
+    /** Runs the statements in one transaction and returns each one's rows. Throws when any fails. */
+    batch(statements: Array<{ sql: string; params: Array<string | number | null> }>): Promise<unknown[][]>;
+}
+
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;

@@ -3,6 +3,7 @@
 import { internalAction } from "../_generated/server";
 import { createR2Client, r2ConfigFromEnv, type R2Client } from "../lib/r2";
 import { createKvClient, kvConfigFromEnv } from "../lib/kv";
+import { createD1Client, d1ConfigFromEnv } from "../lib/d1";
 import { SNAPSHOT_KEYS } from "../sync/snapshotBuilder";
 import { decideStandby, type StandbyReason } from "./decide";
 import {
@@ -12,6 +13,7 @@ import {
     type CycleConfig,
     type CycleResult,
 } from "../../workers/src/publishCycle";
+import { heightStore, type HeightStore } from "../../workers/src/heightStore";
 import type { FetchLike, SnapshotStore, StateStore } from "../../workers/src/ports";
 import type { RetryOverrides } from "../../workers/src/jps";
 
@@ -28,6 +30,8 @@ export interface StandbyPorts {
     r2: R2Client;
     /** The Primary's KV namespace over the REST API (ADR-0003). */
     state: StateStore;
+    /** People's Notify Heights, in the Primary's D1 database (ADR-0005). */
+    heights?: HeightStore;
     fetch: FetchLike;
     /** No `publisher`: `runStandbyPublish` always marks the Snapshot as the Standby's. */
     config: Omit<CycleConfig, "publisher">;
@@ -85,6 +89,7 @@ export async function runStandbyPublish(ports: StandbyPorts): Promise<StandbyRes
     const cycle = await runPublishCycle({
         snapshot: snapshotFor(ports.r2),
         state: ports.state,
+        heights: ports.heights,
         fetch: ports.fetch,
         config: { ...ports.config, publisher: "standby" },
         now,
@@ -102,6 +107,14 @@ function unconfiguredState(missing: string[]): StateStore {
     return { get: fail, put: fail };
 }
 
+/** The same for Notify Heights: the cycle logs it and sends the official Notifications as usual. */
+function unconfiguredHeights(missing: string[]): HeightStore {
+    const fail = async (): Promise<never> => {
+        throw new Error(`Standby D1 not configured; missing ${missing.join(", ")}`);
+    };
+    return { list: fail, save: fail };
+}
+
 /**
  * The Standby's ports from the Convex env (see docs/standby-env.md).
  *
@@ -110,9 +123,11 @@ function unconfiguredState(missing: string[]): StateStore {
  */
 export function standbyPortsFromEnv(env: Record<string, string | undefined>): StandbyPorts {
     const kv = kvConfigFromEnv(env);
+    const d1 = d1ConfigFromEnv(env);
     return {
         r2: createR2Client(r2ConfigFromEnv(env)),
         state: kv.config ? createKvClient(kv.config) : unconfiguredState(kv.missing),
+        heights: d1.config ? heightStore(createD1Client(d1.config)) : unconfiguredHeights(d1.missing),
         fetch: (input, init) => fetch(input, init),
         config: cycleConfigFromEnv({ ...env, JPS_BASE_URL: env.JPS_BASE_URL ?? DEFAULT_JPS_BASE_URL }, "standby"),
     };

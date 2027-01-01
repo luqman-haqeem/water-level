@@ -1,5 +1,6 @@
 import { cycleConfigFromEnv, runPublishCycle, type CycleResult } from "./publishCycle";
-import { kvState, r2Snapshot } from "./bindings";
+import { d1Database, kvState, r2Snapshot } from "./bindings";
+import { heightStore } from "./heightStore";
 import type { RetryOverrides } from "./jps";
 
 export interface SyncDeps {
@@ -10,7 +11,7 @@ export interface SyncDeps {
 }
 
 /**
- * The Primary's Publish Cycle: `publishCycle.ts` bound to the Worker's R2 and KV.
+ * The Primary's Publish Cycle: `publishCycle.ts` bound to the Worker's R2, KV and D1.
  * Nothing else belongs here; behaviour changes go in the cycle, so the Standby gets
  * them too.
  */
@@ -18,6 +19,7 @@ export async function runSync(env: Env, deps: SyncDeps = {}): Promise<CycleResul
     return runPublishCycle({
         snapshot: r2Snapshot(env.SNAPSHOT),
         state: kvState(env.SYNC_STATE),
+        heights: heightStore(d1Database(env.HEIGHTS)),
         // Looked up per call, not captured, so a stubbed global fetch is honoured.
         fetch: (input, init) => fetch(input, init),
         config: cycleConfigFromEnv(env, "primary"),

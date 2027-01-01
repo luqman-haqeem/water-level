@@ -1,5 +1,6 @@
 import IosInstallDialog from "@/components/IosInstallDialog";
 import NotificationPermissionDialog from "@/components/NotificationPermissionDialog";
+import { NotifyHeightDialog, type NotifyHeightStation } from "@/components/NotifyHeight";
 
 export interface SubscriptionDialogsProps {
     stationId: string;
@@ -8,6 +9,10 @@ export interface SubscriptionDialogsProps {
     permissionOpen: boolean;
     onPermissionOpenChange: (open: boolean) => void;
     onPermissionConfirm: () => void;
+    /** Absent until the Station has loaded. */
+    heightStation?: NotifyHeightStation;
+    heightOpen: boolean;
+    onHeightOpenChange: (open: boolean) => void;
 }
 
 /** The dialogs the subscribe flow can open. Spread `dialogProps` from `useStationSubscription`. */
@@ -18,6 +23,9 @@ export default function SubscriptionDialogs({
     permissionOpen,
     onPermissionOpenChange,
     onPermissionConfirm,
+    heightStation,
+    heightOpen,
+    onHeightOpenChange,
 }: SubscriptionDialogsProps) {
     return (
         <>
@@ -31,6 +39,13 @@ export default function SubscriptionDialogs({
                 onOpenChange={onPermissionOpenChange}
                 onConfirm={onPermissionConfirm}
             />
+            {heightStation && (
+                <NotifyHeightDialog
+                    station={heightStation}
+                    open={heightOpen}
+                    onOpenChange={onHeightOpenChange}
+                />
+            )}
         </>
     );
 }

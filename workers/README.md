@@ -110,6 +110,13 @@ npx wrangler d1 migrations apply riverlevel-staging --remote --env staging --con
 
 `deploy-workers.yml` deploys the Worker itself, but never runs migrations.
 
+The app finds the Worker through `VITE_HEIGHTS_BASE_URL` (in Netlify, and `.env.local`), and
+offers no Notify Heights without it. So set it last: once the migrations are applied and
+`wl-heights` and `wl-sync` are deployed.
+
+`wl-sync` reads the same database to send the Notifications (`src/notifyHeights.ts`), as does
+the Standby (`docs/standby-env.md`).
+
 ## Bucket CORS
 
 The browser fetches the snapshot cross-origin, so the bucket needs a CORS policy or the

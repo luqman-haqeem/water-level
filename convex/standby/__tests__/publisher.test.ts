@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { runStandbyPublish, standbyPortsFromEnv, type StandbyPorts } from "../publisher";
 import type { R2Client } from "../../lib/r2";
 import { SNAPSHOT_KEYS } from "../../sync/snapshotBuilder";
-import { memoryState, routedFetch, type JpsWorld } from "../../../workers/src/__tests__/memoryPorts";
+import { memoryHeights, memoryState, routedFetch, type JpsWorld } from "../../../workers/src/__tests__/memoryPorts";
 
 /**
  * Wiring only: the Standby gates, then delegates to the shared Publish Cycle. What the
@@ -117,6 +117,26 @@ describe("runStandbyPublish", () => {
     });
 });
 
+it("sends official Notifications as usual when Notify Heights are not configured", async () => {
+    const r2 = fakeR2({ [SNAPSHOT_KEYS.meta]: STALE_META });
+    const { ports: p } = ports(r2.client);
+    p.heights = standbyPortsFromEnv({ R2_ACCOUNT_ID: "a", R2_ACCESS_KEY_ID: "i", R2_SECRET_ACCESS_KEY: "s", R2_BUCKET: "b" }).heights;
+    expect((await runStandbyPublish(p)).cycle).toMatchObject({ outcome: "published", notifications: { sent: 1 }, heightsSent: 0 });
+});
+
+it("sends Notify Heights from the store it is given", async () => {
+    const r2 = fakeR2({ [SNAPSHOT_KEYS.meta]: STALE_META });
+    const world = jps();
+    const [district] = Object.values(world.districts!) as Array<{ stations: Array<Record<string, unknown>> }>;
+    Object.assign(district.stations[0], { waterLevel: 25, waterlevelStatus: 1 });
+    const { ports: p } = ports(r2.client, world);
+    const heights = memoryHeights();
+    heights.rows.push({ keyHash: "k", stationId: "101", deviceId: "me", height: 24, armed: true, armedAt: 0 });
+    p.heights = heights.store;
+    expect((await runStandbyPublish(p)).cycle).toMatchObject({ outcome: "published", heightsSent: 1 });
+    expect(heights.rows[0].armed).toBe(false);
+});
+
 describe("standbyPortsFromEnv", () => {
     const R2_ENV = { R2_ACCOUNT_ID: "acc", R2_ACCESS_KEY_ID: "id", R2_SECRET_ACCESS_KEY: "secret", R2_BUCKET: "b" };
     const KV_ENV = { CLOUDFLARE_ACCOUNT_ID: "acc", CLOUDFLARE_KV_API_TOKEN: "tok", SYNC_STATE_NAMESPACE_ID: "ns" };
@@ -140,5 +160,10 @@ describe("standbyPortsFromEnv", () => {
     it("without the KV vars, gives a state that cannot be read, so the cycle publishes without Notifications", async () => {
         const p = standbyPortsFromEnv(R2_ENV);
         await expect(p.state.get("syncState:waterLevels")).rejects.toThrow(/CLOUDFLARE_KV_API_TOKEN/);
+    });
+
+    it("without the database id, gives Notify Heights that cannot be read", async () => {
+        const p = standbyPortsFromEnv({ ...R2_ENV, ...KV_ENV });
+        await expect(p.heights!.list()).rejects.toThrow(/missing HEIGHTS_DATABASE_ID/);
     });
 });

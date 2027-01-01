@@ -61,7 +61,7 @@ describe("saving a Notify Height", () => {
     it("saves, lists, changes and removes it", async () => {
         const saved = await put("1", 2.6);
         expect(saved.status).toBe(200);
-        expect(await saved.json()).toEqual({ stationId: "1", height: 2.6, alreadyReached: false });
+        expect(await saved.json()).toEqual({ stationId: "1", height: 2.6, mustDropFirst: false });
         expect(await list()).toEqual([{ stationId: "1", height: 2.6 }]);
 
         await put("1", 2.7);
@@ -75,7 +75,7 @@ describe("saving a Notify Height", () => {
 
     it("says when the river is already there, and does not arm it", async () => {
         await publish([station("1", { current_levels: reading(2.7) })]);
-        expect(await (await put("1", 2.6)).json()).toMatchObject({ alreadyReached: true });
+        expect(await (await put("1", 2.6)).json()).toMatchObject({ mustDropFirst: true });
         expect(await rows()).toMatchObject([{ armed: 0 }]);
     });
 

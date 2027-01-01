@@ -10,7 +10,7 @@
 
 [build.environment]
   NODE_VERSION = "22"
-  # VITE_SNAPSHOT_BASE_URL and VITE_SITE_URL are set in the Netlify dashboard.
+  # VITE_SNAPSHOT_BASE_URL, VITE_HEIGHTS_BASE_URL and VITE_SITE_URL are set in the Netlify dashboard.
 
 # Deploy previews are skipped unless the PR's latest commit message contains [preview].
 # See scripts/netlify-ignore.sh. Production (main) always builds.
@@ -44,6 +44,8 @@
 #                         (img-src). This must track VITE_SNAPSHOT_BASE_URL —
 #                         when a custom domain is attached to the bucket, add it
 #                         here in the same commit or the app loses all data.
+#   *.workers.dev       - wl-heights, which saves Notify Heights (#81). Must track
+#                         VITE_HEIGHTS_BASE_URL.
 #   *.i.posthog.com     - analytics ingest; posthog-js also lazy-loads some
 #                         bundles (e.g. the session recorder) from its host.
 #   'unsafe-inline' in style-src - required by Tailwind/Radix inline styles.
@@ -56,7 +58,7 @@
 [[headers]]
   for = "/*"
   [headers.values]
-    Content-Security-Policy-Report-Only = "default-src 'self'; script-src 'self' https://cdn.onesignal.com https://*.i.posthog.com; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob: https://*.onesignal.com https://*.r2.dev; connect-src 'self' https://*.r2.dev https://*.onesignal.com https://*.i.posthog.com; worker-src 'self'; manifest-src 'self'; frame-src https://*.onesignal.com; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'; upgrade-insecure-requests"
+    Content-Security-Policy-Report-Only = "default-src 'self'; script-src 'self' https://cdn.onesignal.com https://*.i.posthog.com; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob: https://*.onesignal.com https://*.r2.dev; connect-src 'self' https://*.r2.dev https://*.workers.dev https://*.onesignal.com https://*.i.posthog.com; worker-src 'self'; manifest-src 'self'; frame-src https://*.onesignal.com; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'; upgrade-insecure-requests"
     # Enforced now (no compatibility risk):
     Strict-Transport-Security = "max-age=31536000; includeSubDomains"
     # Clickjacking protection. Enforced via XFO because `frame-ancestors` is

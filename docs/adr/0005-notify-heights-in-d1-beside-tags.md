@@ -19,5 +19,7 @@ So there are two systems that decide who is notified, on purpose. A fault in our
 - Only people who set a Notify Height have a record. The records do not count subscribers.
 - A small public Worker, separate from the Primary, saves the heights. There is no login: each change needs a random key kept by the app, and we store only its hash.
 - The Standby needs a Cloudflare token that can also read and write D1, as it already does for Workers KV (ADR-0003).
+- When a cycle cannot read the state in KV, it sends no official Notifications (ADR-0003) but still sends Notify Heights, because D1 records what was sent for those.
+- Each Notify Height is recorded as sent before it is sent. A crash in between loses it, but a database that cannot be written never repeats it.
 - Nearby Stations never hold back a Notify Height, so someone can get up to three Notifications in one Rise.
 - The 6-Subscription limit stays.

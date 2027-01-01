@@ -19,8 +19,10 @@ import { coordinatesFromStations, fetchCoordinates, mergeCoordinates, readPublis
 import { mergeStations, reusedStations, shouldFetchCoordinates } from "./districtPlan";
 import { readCameras, type SnapshotReader } from "./snapshotFiles";
 import { indexCamerasByStation } from "./stationCameras";
-import { UNSENT_KEY, readUnsent, sendNotifications, writeUnsent, type OneSignalConfig } from "./notify";
-import { RISES_KEY, dueNotifications } from "./rises";
+import { UNSENT_KEY, UNSENT_TTL_SECONDS, readUnsent, sendNotifications, writeUnsent, type OneSignalConfig } from "./notify";
+import { HEIGHTS_RETRY_KEY, sendHeightNotifications, type OfficialState } from "./notifyHeights";
+import type { HeightStore } from "./heightStore";
+import { RISES_KEY, dueNotifications, readRises } from "./rises";
 import { HISTORY_CACHE_CONTROL, buildHistoryFile } from "./history";
 import type { FetchLike, SnapshotStore, StateStore } from "./ports";
 
@@ -35,7 +37,7 @@ import type { FetchLike, SnapshotStore, StateStore } from "./ports";
  *
  * Order: summary → change detection → Districts (a failed District keeps its last
  * published Stations) → coordinates (at most daily) → Trends → data files → state →
- * `meta.json` → Notifications → History.
+ * `meta.json` → Notifications → Notify Heights → History.
  *
  * A Notification that could not be sent is retried by the following cycles, including
  * those that publish nothing new, until it is sent or its Reading is Stale.
@@ -49,7 +51,10 @@ import type { FetchLike, SnapshotStore, StateStore } from "./ports";
  *   data the app cannot load.
  * - The state cannot be read: publish anyway as if there were no previous state, but
  *   send no Notifications. Without knowing what was already sent, every cycle would re-send
- *   (ADR-0003).
+ *   (ADR-0003). Notify Heights still go out: what was sent for those is in their own
+ *   database. Only one that Danger may cover waits.
+ * - The Notify Heights cannot be read: those wait for a later cycle. They live in their own
+ *   database (ADR-0005), so the official Notifications are not affected.
  * - meta, state or History writes fail: carry on. The data is already safe.
  */
 
@@ -84,6 +89,8 @@ export function cycleConfigFromEnv(env: CycleEnv, publisher: CycleConfig["publis
 export interface CyclePorts {
     snapshot: SnapshotStore;
     state: StateStore;
+    /** People's Notify Heights. Absent: only the official Notifications are sent. */
+    heights?: HeightStore;
     /** Used for JPS and OneSignal alike. */
     fetch: FetchLike;
     config: CycleConfig;
@@ -112,6 +119,8 @@ export interface CycleResult {
     /** Names of the Districts whose fetch failed this cycle. */
     failedDistricts: string[];
     notifications: { sent: number; skipped: number };
+    /** Messages sent for Notify Heights, on top of `notifications`. */
+    heightsSent: number;
     /** Keys (Snapshot objects or state keys) that could not be written. */
     writeFailures: string[];
     error?: string;
@@ -126,6 +135,7 @@ export function describeCycle(result: CycleResult): string {
         `outcome=${result.outcome} stations=${result.stationsCount} ` +
         `status=${result.overallStatus ?? "UNKNOWN"} failedDistricts=${result.failedDistricts.length} ` +
         `notified=${result.notifications.sent} skipped=${result.notifications.skipped}` +
+        `${result.heightsSent ? ` heights=${result.heightsSent}` : ""}` +
         `${result.writeFailures.length ? ` writeFailures=${result.writeFailures.join(",")}` : ""}` +
         `${result.error ? ` error=${result.error}` : ""}`
     );
@@ -152,6 +162,7 @@ export async function runPublishCycle(ports: CyclePorts): Promise<CycleResult> {
         overallStatus: null,
         failedDistricts: [],
         notifications: { sent: 0, skipped: 0 },
+        heightsSent: 0,
         writeFailures,
         ...fields,
     });
@@ -177,7 +188,7 @@ export async function runPublishCycle(ports: CyclePorts): Promise<CycleResult> {
     } catch (error) {
         stateReadable = false;
         console.error(
-            `Sync state unreadable; publishing as if there were none, without Notifications: ${message(error)}`
+            `Sync state unreadable; publishing as if there were none, without official Notifications: ${message(error)}`
         );
     }
 
@@ -200,14 +211,14 @@ export async function runPublishCycle(ports: CyclePorts): Promise<CycleResult> {
     }
 
     async function notify(stations: PublishedStation[], trends: Trends, only?: string[]) {
-        const { sent, skipped, recorded, unsent } = await sendNotifications(
+        const { sent, skipped, recorded, unsent, rises } = await sendNotifications(
             stations,
             trends,
             { state, fetch: ports.fetch, oneSignal: config.oneSignal, siteUrl: config.siteUrl, now },
             only
         );
         if (!recorded) writeFailures.push(RISES_KEY);
-        return { sent, skipped, unsent };
+        return { counts: { sent, skipped }, official: { rises, unsent } };
     }
 
     async function recordUnsent(ids: string[]): Promise<void> {
@@ -223,26 +234,60 @@ export async function runPublishCycle(ports: CyclePorts): Promise<CycleResult> {
      * For cycles that publish no new Stations: retries what earlier cycles could not send,
      * against the published Snapshot. It is only read when there is something to retry.
      */
-    async function retryUnsent(): Promise<CycleResult["notifications"]> {
-        const none = { sent: 0, skipped: 0 };
-        if (!stateReadable || !config.oneSignal) return none;
+    async function retryUnsent(): Promise<Pick<CycleResult, "notifications" | "heightsSent">> {
+        const retried = { notifications: { sent: 0, skipped: 0 }, heightsSent: 0 };
+        if (!stateReadable || !config.oneSignal) return retried;
+        let official: OfficialState | null = null;
         try {
             const ids = await readUnsent(state);
-            if (ids.length === 0) return none;
-            const published = (await readPublishedStations(reader)) ?? [];
-            const { unsent, ...counts } = await notify(published, await readTrends(reader), ids);
-            await recordUnsent(unsent);
-            return counts;
+            if (ids.length > 0) {
+                const published = (await readPublishedStations(reader)) ?? [];
+                const { counts, ...rest } = await notify(published, await readTrends(reader), ids);
+                official = rest.official;
+                retried.notifications = counts;
+                await recordUnsent(official.unsent);
+            }
         } catch (error) {
             console.error(`Unsent Notifications not retried this cycle: ${message(error)}`);
-            return none;
+            return retried;
         }
+        try {
+            if (ports.heights && (await state.get(HEIGHTS_RETRY_KEY))) {
+                const published = (await readPublishedStations(reader)) ?? [];
+                official ??= { rises: await readRises(state), unsent: [] };
+                retried.heightsSent = await notifyHeights(published, await readTrends(reader), official, true);
+            }
+        } catch (error) {
+            console.error(`Notify Heights not retried this cycle: ${message(error)}`);
+        }
+        return retried;
+    }
+
+    /** Sends what people's Notify Heights call for. Never throws: the official ones come first. */
+    async function notifyHeights(
+        stations: PublishedStation[], trends: Trends, official: OfficialState, wasRetry = false
+    ): Promise<number> {
+        if (!ports.heights) return 0;
+        const { sent, retry: owed, recorded } = await sendHeightNotifications(
+            stations, trends, official, ports.heights,
+            { state, fetch: ports.fetch, oneSignal: config.oneSignal, siteUrl: config.siteUrl, now }
+        );
+        if (!recorded) writeFailures.push("notify_heights");
+        if (owed || wasRetry) {
+            try {
+                await state.put(HEIGHTS_RETRY_KEY, owed ? "1" : "", { ttlSeconds: UNSENT_TTL_SECONDS });
+            } catch (error) {
+                console.error(`Notify Heights retry not recorded: ${message(error)}`);
+                writeFailures.push(HEIGHTS_RETRY_KEY);
+            }
+        }
+        return sent;
     }
 
     /** Records the outage and writes only meta.json; the last good data stays. */
     async function upstreamError(error: string, fields: Partial<CycleResult> = {}): Promise<CycleResult> {
         await publishMeta(await record({ attemptedAt, status: "upstream_error", error }));
-        return result({ outcome: "upstream_error", error, notifications: await retryUnsent(), ...fields });
+        return result({ outcome: "upstream_error", error, ...(await retryUnsent()), ...fields });
     }
 
     // 1. Summary — the only fetch whose failure aborts the cycle by itself.
@@ -263,7 +308,7 @@ export async function runPublishCycle(ports: CyclePorts): Promise<CycleResult> {
 
     if (previous && previous.lastJpsFingerprint === fingerprint) {
         await publishMeta(await record({ attemptedAt, status: "ok", fingerprint, jpsLastUpdate }));
-        return result({ outcome: "unchanged", overallStatus, notifications: await retryUnsent() });
+        return result({ outcome: "unchanged", overallStatus, ...(await retryUnsent()) });
     }
 
     // 3. Every district, plus the coordinate index at most daily (districtPlan.ts).
@@ -347,16 +392,19 @@ export async function runPublishCycle(ports: CyclePorts): Promise<CycleResult> {
 
     // 5. After publishing, never before: a Notification that points at data the app cannot
     // yet load is worse than one that arrives five seconds later.
+    let official: OfficialState = { rises: null, unsent: [] };
     if (stateReadable) {
-        const { unsent, ...counts } = await notify(stations, trends);
-        done.notifications = counts;
-        if (unsent.length > 0) await recordUnsent(unsent);
+        const outcome = await notify(stations, trends);
+        official = outcome.official;
+        done.notifications = outcome.counts;
+        if (official.unsent.length > 0) await recordUnsent(official.unsent);
     } else {
         const held = dueNotifications(stations, trends, now()).map((d) => d.station.id);
         console.error(`${held.length} Notification(s) skipped: state unreadable`);
         done.notifications = { sent: 0, skipped: held.length };
         if (held.length > 0) await recordUnsent(held);
     }
+    done.heightsSent = await notifyHeights(stations, trends, official);
 
     // 6. Long-term history (#80), last: the least time-sensitive write. Keyed by the
     // cycle's start, not the write time: the write lands after ~50 s of JPS I/O, and the
