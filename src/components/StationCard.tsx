@@ -53,6 +53,7 @@ export default function StationCard({
         district: station.districts?.name,
         status,
         currentLevel: station.current_levels?.current_level,
+        heightStation: station,
     });
 
     // Severity styling: colour the data, not the container.

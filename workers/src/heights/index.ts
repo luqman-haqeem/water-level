@@ -13,8 +13,7 @@
  *
  * Errors are `{ "error": "<code>" }`.
  */
-import { SNAPSHOT_KEYS, type PublishedStation, type StationsSnapshot } from "../shared";
-import { checkHeight } from "./limits";
+import { SNAPSHOT_KEYS, checkHeight, type PublishedStation, type StationsSnapshot } from "../shared";
 import { deleteHeight, hashKey, listHeights, moveToDevice, saveHeight } from "./store";
 
 export interface HeightsEnv {

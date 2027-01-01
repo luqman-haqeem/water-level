@@ -1,5 +1,6 @@
 import OneSignal from "react-onesignal";
 import { track } from "@/lib/analytics";
+import { removeNotifyHeight } from "@/services/notifyHeightService";
 import type { PublishedStation } from "../../convex/lib/snapshotContract";
 
 const STORAGE_KEY = "subscribed_stations";
@@ -202,6 +203,8 @@ export async function unsubscribeFromStation(stationId: string): Promise<void> {
     const filtered = stations.filter((s) => s.id !== stationId);
     saveSubscribedStations(filtered);
     rememberUnsubscribed(stationId);
+    // Not waited for: it never throws, and a failure is retried when the app next opens.
+    void removeNotifyHeight(stationId);
 
     if (entry) {
         track("station_unwatched", {

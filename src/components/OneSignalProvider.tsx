@@ -9,6 +9,7 @@ import {
     UNKNOWN_STATION_NAME,
     type RemovedSubscription,
 } from "@/services/notificationService";
+import { syncNotifyHeights } from "@/services/notifyHeightService";
 import { loadCurrentSnapshot } from "@/hooks/useSnapshot";
 import { SERVICE_WORKER } from "@/utils/registerServiceWorker";
 import NotificationHandler from "@/components/NotificationHandler";
@@ -100,7 +101,10 @@ export default function OneSignalProvider({
                 );
             })
             // Even if OneSignal failed. After reconciling, which can change the count.
-            .finally(() => setOverLimit(getSubscribedStationIds().length > MAX_SUBSCRIPTIONS));
+            .finally(() => {
+                setOverLimit(getSubscribedStationIds().length > MAX_SUBSCRIPTIONS);
+                void syncNotifyHeights(getSubscribedStationIds);
+            });
     }, []);
 
     return (

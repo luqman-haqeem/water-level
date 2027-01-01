@@ -8,6 +8,8 @@ import {
     type SubscribeResult,
 } from "@/services/notificationService";
 import { useToast } from "@/hooks/use-toast";
+import { ToastAction } from "@/components/ui/toast";
+import { canChooseHeight, type NotifyHeightStation } from "@/components/NotifyHeight";
 import { canReceivePush, getPushSupport } from "@/utils/pushSupport";
 import type { SubscriptionDialogsProps } from "@/components/SubscriptionDialogs";
 import type { Status } from "../../convex/lib/stationRules";
@@ -21,6 +23,8 @@ interface UseStationSubscriptionInput {
     /** The Status the Station rules give; Stale and Offline are already `Unknown`. */
     status: Status;
     currentLevel: number | null | undefined;
+    /** The Station, for choosing a Notify Height. Absent until it has loaded. */
+    heightStation?: NotifyHeightStation;
 }
 
 interface UseStationSubscriptionReturn {
@@ -29,6 +33,8 @@ interface UseStationSubscriptionReturn {
     /** The visitor has blocked notifications. Read at render, so it can lag a mid-session change. */
     isBlocked: boolean;
     toggle: () => void;
+    /** Opens the dialog for the person's Notify Height. */
+    chooseHeight: () => void;
     /** Spread onto `<SubscriptionDialogs />`. */
     dialogProps: SubscriptionDialogsProps;
 }
@@ -61,6 +67,7 @@ export function useStationSubscription({
     district,
     status,
     currentLevel,
+    heightStation,
 }: UseStationSubscriptionInput): UseStationSubscriptionReturn {
     const readSubscribed = () => isSubscribedToStation(stationId) && canReceivePush();
 
@@ -68,6 +75,7 @@ export function useStationSubscription({
     const [isLoading, setIsLoading] = useState(false);
     const [iosInstallOpen, setIosInstallOpen] = useState(false);
     const [permissionOpen, setPermissionOpen] = useState(false);
+    const [heightOpen, setHeightOpen] = useState(false);
     const { toast } = useToast();
 
     // The stored Subscriptions changed elsewhere: another tab, or the startup migration.
@@ -109,6 +117,13 @@ export function useStationSubscription({
                 toast({
                     title: `\uD83D\uDD14 Subscribed to ${stationName}`,
                     description: "You'll receive notifications when this station is rising fast at Warning level, or reaches Danger level",
+                    // Only an offer, so that subscribing stays one tap (#81).
+                    action:
+                        heightStation && canChooseHeight(heightStation) ? (
+                            <ToastAction altText="Choose your own height" onClick={() => setHeightOpen(true)}>
+                                Choose a height
+                            </ToastAction>
+                        ) : undefined,
                 });
             }
         } else if (result.reason === "denied") {
@@ -183,6 +198,7 @@ export function useStationSubscription({
         isLoading,
         isBlocked: readPermission() === "denied",
         toggle,
+        chooseHeight: () => setHeightOpen(true),
         dialogProps: {
             stationId,
             iosInstallOpen,
@@ -190,6 +206,9 @@ export function useStationSubscription({
             permissionOpen,
             onPermissionOpenChange: setPermissionOpen,
             onPermissionConfirm: () => void subscribe(),
+            heightStation,
+            heightOpen,
+            onHeightOpenChange: setHeightOpen,
         },
     };
 }

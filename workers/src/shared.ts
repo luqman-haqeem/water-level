@@ -71,6 +71,8 @@ export {
 
 export { type RateOfRise, describeRateOfRise, formatMetres, lastConfirmedReading, rateOfRise } from "../../convex/lib/rateOfRise";
 
+export { checkHeight } from "../../convex/lib/notifyHeight";
+
 export { calculateDistance } from "../../convex/lib/distance";
 
 export { TRENDS_WINDOW_MS } from "../../convex/lib/retention";
