@@ -687,7 +687,7 @@ describe("when the Snapshot cannot be written", () => {
 describe("describeCycle", () => {
     const RESULT: CycleResult = {
         outcome: "published", attemptedAt: "2026-09-05T12:00:00.000Z", stationsCount: 152, overallStatus: "DANGER",
-        failedDistricts: [], notifications: { sent: 2, skipped: 1 }, writeFailures: [],
+        failedDistricts: [], notifications: { sent: 2, skipped: 1 }, heightsSent: 0, writeFailures: [],
     };
 
     // Log searches match on this exact text, so the whole line is pinned.
@@ -695,6 +695,10 @@ describe("describeCycle", () => {
         expect(describeCycle(RESULT)).toBe(
             "outcome=published stations=152 status=DANGER failedDistricts=0 notified=2 skipped=1"
         );
+    });
+
+    it("adds Notify Height messages only when there are any", () => {
+        expect(describeCycle({ ...RESULT, heightsSent: 3 })).toMatch(/ skipped=1 heights=3$/);
     });
 
     it("adds write failures and the error only when there are any", () => {

@@ -1,6 +1,8 @@
 /**
  * Sending Notifications.
  *
+ * The official ones, that is: `notifyHeights.ts` sends those for people's own heights.
+ *
  * Subscriptions live in OneSignal as `station_{id}` tags, not in any database we own, so
  * each Notification is a single POST with tag filters (`audience.ts`). The only state we
  * keep is what each Rise has already sent (`rises.ts`) and the Stations whose last send
@@ -17,6 +19,7 @@ import {
     withSent,
     writeRises,
     type DueNotification,
+    type Rises,
 } from "./rises";
 import { describeRateOfRise, evaluateStation, formatMetres, statusLevel, type PublishedStation, type Trends } from "./shared";
 import type { FetchLike, StateStore } from "./ports";
@@ -30,7 +33,7 @@ export const SEND_TIMEOUT_MS = 10_000;
  */
 export const UNSENT_KEY = "notif-unsent";
 /** Outlives a Reading: once that is Stale there is nothing left to retry. */
-const UNSENT_TTL_SECONDS = 3600;
+export const UNSENT_TTL_SECONDS = 3600;
 
 /** Credentials for the OneSignal REST API. */
 export interface OneSignalConfig {
@@ -56,6 +59,8 @@ export interface NotifyResult {
     recorded: boolean;
     /** Ids of Stations that were due a Notification and did not get one: retry these. */
     unsent: string[];
+    /** The Rises with everything sent so far, or null when they could not be read. */
+    rises: Rises | null;
 }
 
 /** The Stations an earlier cycle could not notify. Throws when the store cannot be read. */
@@ -131,7 +136,7 @@ export async function sendNotifications(
     const due = dueNotifications(stations, trends, now()).filter((d) => !only || only.includes(d.station.id));
     if (!oneSignal) {
         if (due.length > 0) console.warn(`OneSignal not configured; skipping ${due.length} Notification(s)`);
-        return { sent: 0, skipped: due.length, recorded: true, unsent: [] };
+        return { sent: 0, skipped: due.length, recorded: true, unsent: [], rises: null };
     }
 
     let stored;
@@ -139,7 +144,7 @@ export async function sendNotifications(
         stored = await readRises(state);
     } catch (error) {
         console.error(`Notification state unreadable; ${due.length} Notification(s) not sent:`, error);
-        return { sent: 0, skipped: due.length, recorded: true, unsent: due.map((d) => d.station.id) };
+        return { sent: 0, skipped: due.length, recorded: true, unsent: due.map((d) => d.station.id), rises: null };
     }
 
     const rises = advanceRises(stored, stations, trends, now());
@@ -158,7 +163,7 @@ export async function sendNotifications(
         const payload = buildNotificationPayload({
             appId: oneSignal.appId, due: notification, filters: audience.filters, siteUrl: ports.siteUrl, sentAt: at,
         });
-        if (!(await send(payload, `${status} Notification for ${station.station_name}`, oneSignal, ports.fetch))) {
+        if (!(await postNotification(payload, `${status} Notification for ${station.station_name}`, oneSignal, ports.fetch))) {
             unsent.push(station.id);
             continue;
         }
@@ -176,11 +181,13 @@ export async function sendNotifications(
             recorded = false;
         }
     }
-    return { sent, skipped, recorded, unsent };
+    return { sent, skipped, recorded, unsent, rises };
 }
 
 /** Whether OneSignal accepted it. Failures are logged; the next cycle tries again. */
-async function send(payload: object, what: string, oneSignal: OneSignalConfig, fetch: FetchLike): Promise<boolean> {
+export async function postNotification(
+    payload: object, what: string, oneSignal: OneSignalConfig, fetch: FetchLike
+): Promise<boolean> {
     // Covers the body read too. A send that times out may still have gone through, so its
     // retry can repeat a Notification; missing a Danger one is worse.
     const controller = new AbortController();

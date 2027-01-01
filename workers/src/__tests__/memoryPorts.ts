@@ -1,3 +1,4 @@
+import type { HeightStore, StoredHeight } from "../heightStore";
 import type { FetchLike, PutOptions, SnapshotStore, StateStore } from "../ports";
 
 /** A Snapshot bucket in a Map. Records every write in order, with its options. */
@@ -62,6 +63,28 @@ export function memoryState(clock: () => number) {
         failNextRead: () => (failedReads = 1),
         setUnwritable: (on = true) => (unwritable = on),
     };
+}
+
+/** Notify Heights in an array. */
+export function memoryHeights() {
+    const rows: StoredHeight[] = [];
+    const saves: StoredHeight[][] = [];
+    let broken: "list" | "save" | null = null;
+    const store: HeightStore = {
+        async list() {
+            if (broken === "list") throw new Error("D1 is down");
+            return rows.map((r) => ({ ...r }));
+        },
+        async save(changed) {
+            if (broken === "save") throw new Error("D1 is down");
+            if (changed.length > 0) saves.push(changed);
+            for (const c of changed) {
+                const i = rows.findIndex((r) => r.keyHash === c.keyHash && r.stationId === c.stationId && r.height === c.height);
+                if (i >= 0) rows[i] = { ...c };
+            }
+        },
+    };
+    return { store, rows, saves, fail: (what: typeof broken) => (broken = what) };
 }
 
 export interface JpsWorld {

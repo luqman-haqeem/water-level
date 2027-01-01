@@ -110,6 +110,9 @@ npx wrangler d1 migrations apply riverlevel-staging --remote --env staging --con
 
 `deploy-workers.yml` deploys the Worker itself, but never runs migrations.
 
+`wl-sync` reads the same database to send the Notifications (`src/notifyHeights.ts`), as does
+the Standby (`docs/standby-env.md`).
+
 ## Bucket CORS
 
 The browser fetches the snapshot cross-origin, so the bucket needs a CORS policy or the

@@ -47,14 +47,8 @@ export function rateOfRise(
     const { isStale, isOffline } = evaluateStation(station, now);
     if (!station.current_levels || isStale || isOffline) return null;
 
-    // The Trend is a separate file, so it can be a publish behind or ahead of the Station.
-    // Go by the Station's own Reading, the height shown beside this.
-    const latest: TrendReading = {
-        timestamp: Date.parse(station.current_levels.updated_at),
-        currentLevel: station.current_levels.current_level,
-    };
-    const readings = trend.filter((r) => r.timestamp < latest.timestamp).sort((a, b) => a.timestamp - b.timestamp);
-    readings.push(latest);
+    const readings = readingsUpTo(station.current_levels, trend);
+    const latest = readings[readings.length - 1];
     if (readings.length < MIN_READINGS) return null;
 
     const trusted = withoutUnconfirmedJumps(readings);
@@ -71,6 +65,30 @@ export function rateOfRise(
 
     const metres = metresBetween(base, end);
     return metres >= MIN_RISE_METRES ? { metres, minutes: gap(base) / MIN, measuredTo: end.timestamp } : null;
+}
+
+/**
+ * The Station's Readings, oldest first, ending with its own current one. The Trend is a
+ * separate file, so it can be a publish behind or ahead of the Station. Go by the
+ * Station's own Reading, the height people are shown.
+ */
+function readingsUpTo(current: { current_level: number; updated_at: string }, trend: readonly TrendReading[]): TrendReading[] {
+    const latest: TrendReading = { timestamp: Date.parse(current.updated_at), currentLevel: current.current_level };
+    const earlier = trend.filter((r) => r.timestamp < latest.timestamp).sort((a, b) => a.timestamp - b.timestamp);
+    return [...earlier, latest];
+}
+
+/**
+ * The Station's latest Reading that is not an unconfirmed jump, or null without any
+ * Reading. Usually the current one.
+ */
+export function lastConfirmedReading(
+    station: Pick<StationRulesInput, "current_levels">,
+    trend: readonly TrendReading[]
+): TrendReading | null {
+    if (!station.current_levels) return null;
+    const trusted = withoutUnconfirmedJumps(readingsUpTo(station.current_levels, trend));
+    return trusted[trusted.length - 1];
 }
 
 /**
