@@ -33,7 +33,7 @@ export interface HeightsResult {
     sent: number;
     /** Whether something is still owed. */
     retry: boolean;
-    /** False when what was sent could not be recorded, so the next cycle may repeat it. */
+    /** False when the database could not be updated. */
     recorded: boolean;
 }
 
@@ -59,7 +59,10 @@ function step(
         if (!height.armed) return { next: { ...height, belowSince: undefined, resumedAt: undefined } };
         if (isStale) return "wait";
         const danger = official.rises?.[station.id]?.sent.Danger;
-        if (danger && danger.at >= (height.armedAt ?? 0) && now - danger.at < overAfter(station.id)) return "told";
+        // One that left out people told about a nearby Station did not reach everyone, and we
+        // cannot tell who. Some then hear twice, which is better than not at all.
+        const reachedAll = danger?.heldBackBy.length === 0;
+        if (danger && reachedAll && danger.at >= (height.armedAt ?? 0) && now - danger.at < overAfter(station.id)) return "told";
         // Danger is still to be sent, and will cover this.
         if (status === "Danger" && (!official.rises || official.unsent.includes(station.id))) return "wait";
         // A jump of 1 m or more may be a sensor glitch, so the next Reading has to confirm it.
@@ -94,7 +97,12 @@ function message(station: PublishedStation, trend: TrendPoint[], now: number) {
     };
 }
 
-/** Sends every Notify Height the current Readings have reached, one message per Station. */
+/**
+ * Sends every Notify Height the current Readings have reached, one message per Station.
+ *
+ * Each is recorded as sent before it is, and put back if the send fails. The other way
+ * round, a database that can be read but not written would repeat it every cycle.
+ */
 export async function sendHeightNotifications(
     stations: PublishedStation[], trends: Trends, official: OfficialState, store: HeightStore, ports: NotifyPorts
 ): Promise<HeightsResult> {
@@ -121,11 +129,19 @@ export async function sendHeightNotifications(
         else if (result !== "wait" && differs(result.next, height)) changed.push(result.next);
     }
 
+    const at = now();
+    for (const group of due.values()) changed.push(...group.map((h) => ({ ...disarmed(h), notifiedAt: at })));
+    try {
+        await store.save(changed);
+    } catch (error) {
+        console.error(`Notify Heights not updated; ${due.size} message(s) held back:`, error);
+        return { sent: 0, retry: due.size > 0, recorded: false };
+    }
+
     let sent = 0;
-    let retry = false;
+    const unsent: StoredHeight[] = [];
     for (const [stationId, group] of due) {
         const station = byId.get(stationId)!;
-        const at = now();
         const payload = {
             app_id: oneSignal.appId,
             include_subscription_ids: [...new Set(group.map((h) => h.deviceId))],
@@ -133,20 +149,19 @@ export async function sendHeightNotifications(
             // Not "alert": opens of these are counted apart from the official ones.
             url: `${ports.siteUrl}/stations/${stationId}?src=height&sent=${at}`,
         };
-        if (!(await postNotification(payload, `Notify Height message for ${station.station_name}`, oneSignal, ports.fetch))) {
-            retry = true;
-            continue;
+        if (await postNotification(payload, `Notify Height message for ${station.station_name}`, oneSignal, ports.fetch)) {
+            sent += 1;
+        } else {
+            unsent.push(...group);
         }
-        sent += 1;
-        changed.push(...group.map((h) => ({ ...disarmed(h), notifiedAt: at })));
     }
 
     try {
-        await store.save(changed);
-        return { sent, retry, recorded: true };
+        await store.save(unsent);
+        return { sent, retry: unsent.length > 0, recorded: true };
     } catch (error) {
-        console.error("Notify Heights not updated; the next cycle may repeat a Notification:", error);
-        return { sent, retry, recorded: false };
+        console.error(`${unsent.length} unsent Notify Height(s) could not be put back, so they are lost:`, error);
+        return { sent, retry: false, recorded: false };
     }
 }
 

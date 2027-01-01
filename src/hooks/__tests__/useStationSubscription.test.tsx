@@ -175,10 +175,14 @@ describe("useStationSubscription", () => {
             act(() => mockToast.mock.calls[0][0].action.props.onClick());
             expect(result.current.dialogProps.heightOpen).toBe(true);
 
+            const atDanger = renderSubscription({ heightStation, status: "Danger" });
+            await act(async () => atDanger.result.current.toggle());
+            expect(mockToast.mock.calls[1][0].action).toBeDefined();
+
             // Nothing to choose below this Danger.
             const none = renderSubscription({ heightStation: { ...heightStation, danger_water_level: null } });
             await act(async () => none.result.current.toggle());
-            expect(mockToast.mock.calls[1][0].action).toBeUndefined();
+            expect(mockToast.mock.calls[2][0].action).toBeUndefined();
             mockHeightsAvailable = false;
         });
 

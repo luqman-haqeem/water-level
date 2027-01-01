@@ -98,8 +98,8 @@ function HeightForm({ station, onDone }: { station: NotifyHeightStation; onDone:
         track("notify_height_saved", { stationId: station.id });
         toast({
             title: `Height saved for ${station.station_name}`,
-            description: result.alreadyReached
-                ? "The river is already at this height. We'll notify you after it drops, stays lower for some hours, and climbs back."
+            description: result.mustDropFirst
+                ? "The river is or was recently at this height. We'll notify you after it has stayed lower for some hours and climbs back."
                 : `We'll also notify you when the river reaches ${formatMetres(result.height)}.`,
         });
         onDone();
@@ -144,7 +144,7 @@ function HeightForm({ station, onDone }: { station: NotifyHeightStation; onDone:
                     <p className="text-xs text-muted-foreground">That is {formatMetres(height)} at this station.</p>
                     {reached && (
                         <p className="text-sm text-warning">
-                            The river is already at this height, so you won&apos;t be notified now. We&apos;ll
+                            The last reading is already at this height, so you won&apos;t be notified now. We&apos;ll
                             notify you after it drops, stays lower for some hours, and climbs back.
                         </p>
                     )}

@@ -51,7 +51,8 @@ import type { FetchLike, SnapshotStore, StateStore } from "./ports";
  *   data the app cannot load.
  * - The state cannot be read: publish anyway as if there were no previous state, but
  *   send no Notifications. Without knowing what was already sent, every cycle would re-send
- *   (ADR-0003).
+ *   (ADR-0003). Notify Heights still go out: what was sent for those is in their own
+ *   database. Only one that Danger may cover waits.
  * - The Notify Heights cannot be read: those wait for a later cycle. They live in their own
  *   database (ADR-0005), so the official Notifications are not affected.
  * - meta, state or History writes fail: carry on. The data is already safe.
@@ -187,7 +188,7 @@ export async function runPublishCycle(ports: CyclePorts): Promise<CycleResult> {
     } catch (error) {
         stateReadable = false;
         console.error(
-            `Sync state unreadable; publishing as if there were none, without Notifications: ${message(error)}`
+            `Sync state unreadable; publishing as if there were none, without official Notifications: ${message(error)}`
         );
     }
 

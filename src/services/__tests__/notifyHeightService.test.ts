@@ -50,7 +50,7 @@ function heightsApi() {
             } else if (method === "PUT") {
                 rows.set(id, body.height);
                 devices.push(body.deviceId);
-                response = Response.json({ stationId: id, height: body.height, alreadyReached: false });
+                response = Response.json({ stationId: id, height: body.height, mustDropFirst: false });
             } else {
                 rows.delete(id);
             }
@@ -83,7 +83,7 @@ afterEach(() => {
 
 describe("saving", () => {
     it("saves it for this device and remembers it", async () => {
-        expect(await saveNotifyHeight("101", 2.6)).toEqual({ ok: true, height: 2.6, alreadyReached: false });
+        expect(await saveNotifyHeight("101", 2.6)).toEqual({ ok: true, height: 2.6, mustDropFirst: false });
         expect(api.rows.get("101")).toBe(2.6);
         expect(api.devices).toEqual([DEVICE]);
         expect(getNotifyHeight("101")).toBe(2.6);
@@ -112,6 +112,16 @@ describe("saving", () => {
         api.down = "before";
         await saveNotifyHeight("101", 2.8);
         expect(getNotifyHeight("101")).toBe(2.6);
+    });
+
+    it("shows what the server has when the reply to a change is lost", async () => {
+        await saveNotifyHeight("101", 2.6);
+        api.fetch.mockImplementationOnce(async () => {
+            api.rows.set("101", 2.8);
+            throw new TypeError("connection lost");
+        });
+        expect((await saveNotifyHeight("101", 2.8)).ok).toBe(false);
+        expect(getNotifyHeight("101")).toBe(2.8);
     });
 
     it("passes on why the server refused", async () => {

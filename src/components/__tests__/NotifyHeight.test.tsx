@@ -27,7 +27,7 @@ const button = (name: string | RegExp) => screen.getByRole("button", { name });
 beforeEach(() => {
     vi.clearAllMocks();
     saved = null;
-    mockSave.mockImplementation(async (_, height) => ({ ok: true, height, alreadyReached: false }));
+    mockSave.mockImplementation(async (_, height) => ({ ok: true, height, mustDropFirst: false }));
     mockRemove.mockResolvedValue(true);
 });
 
@@ -55,11 +55,11 @@ describe("choosing a Notify Height", () => {
     });
 
     it("says when the river is already above it, before and after saving", async () => {
-        mockSave.mockResolvedValue({ ok: true, height: 2.6, alreadyReached: true });
+        mockSave.mockResolvedValue({ ok: true, height: 2.6, mustDropFirst: true });
         openDialog({ current_levels: { ...STATION.current_levels, current_level: 2.7 } });
-        expect(screen.getByText(/river is already at this height/i)).toBeInTheDocument();
+        expect(screen.getByText(/last reading is already at this height/i)).toBeInTheDocument();
         await userEvent.click(button("Save"));
-        expect(mockToast.mock.calls[0][0].description).toMatch(/already at this height/);
+        expect(mockToast.mock.calls[0][0].description).toMatch(/recently at this height/);
     });
 
     it.each([

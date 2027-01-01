@@ -8,7 +8,7 @@ import type { FetchLike, StateStore } from "../../workers/src/ports";
 
 export interface KvConfig {
     accountId: string;
-    /** Scoped to editing Workers KV only. */
+    /** Scoped to editing Workers KV, and D1 for Notify Heights (`d1.ts`). */
     apiToken: string;
     namespaceId: string;
 }

@@ -27,7 +27,8 @@ export async function listHeights(db: D1Database, keyHash: string): Promise<Noti
 }
 
 /**
- * Adds or changes one Notify Height. False when the key already has `MAX_HEIGHTS` others.
+ * Adds or changes one Notify Height. Returns whether it is armed
+ * now, or null when the key already has `MAX_HEIGHTS` others.
  *
  * One statement, so two requests at once cannot both take the last place. Saving the same
  * height again leaves the repeat rule's columns alone: a retry must not bring back a
@@ -36,8 +37,8 @@ export async function listHeights(db: D1Database, keyHash: string): Promise<Noti
 export async function saveHeight(
     db: D1Database,
     row: NotifyHeight & { keyHash: string; deviceId: string; armed: boolean; now: number }
-): Promise<boolean> {
-    const { meta } = await db
+): Promise<{ armed: boolean } | null> {
+    const saved = await db
         .prepare(
             `INSERT INTO notify_heights (key_hash, station_id, device_id, height, armed, armed_at, created_at)
              SELECT ?1, ?2, ?3, ?4, ?5, CASE WHEN ?5 = 1 THEN ?6 END, ?6
@@ -49,11 +50,12 @@ export async function saveHeight(
                  below_since = CASE WHEN height = excluded.height THEN below_since END,
                  resumed_at = CASE WHEN height = excluded.height THEN resumed_at END,
                  notified_at = CASE WHEN height = excluded.height THEN notified_at END,
-                 height = excluded.height`
+                 height = excluded.height
+             RETURNING armed`
         )
         .bind(row.keyHash, row.stationId, row.deviceId, row.height, row.armed ? 1 : 0, row.now, MAX_HEIGHTS)
-        .run();
-    return meta.changes > 0;
+        .first<{ armed: number }>();
+    return saved && { armed: saved.armed === 1 };
 }
 
 export async function deleteHeight(db: D1Database, keyHash: string, stationId: string): Promise<void> {

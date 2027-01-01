@@ -27,8 +27,8 @@ export type SaveResult =
     | {
           ok: true;
           height: number;
-          /** The river is already there: nothing is sent until it drops and climbs back. */
-          alreadyReached: boolean;
+          /** The river is there, or was lately: nothing is sent until it has stayed lower and climbs back. */
+          mustDropFirst: boolean;
       }
     | { ok: false; reason: SaveFailure };
 
@@ -139,6 +139,13 @@ async function removeOwed(): Promise<void> {
     for (const id of toRemove()) await removeFromServer(id);
 }
 
+/** Throws when it cannot be read. */
+async function readFromServer(): Promise<{ stationId: string; height: number }[]> {
+    const response = await request("GET", "/heights");
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return ((await response.json()) as { items: { stationId: string; height: number }[] }).items;
+}
+
 /** Saves a height in metres for a Station the person is subscribed to. Never throws. */
 export async function saveNotifyHeight(stationId: string, height: number): Promise<SaveResult> {
     try {
@@ -164,9 +171,15 @@ export async function saveNotifyHeight(stationId: string, height: number): Promi
             }
             setToRemove(stationId, false);
             storeHeight(stationId, body.height);
-            return { ok: true, height: body.height, alreadyReached: body.alreadyReached };
+            return { ok: true, height: body.height, mustDropFirst: body.mustDropFirst };
         } catch (error) {
             console.warn("[notifyHeightService] Save failed:", error);
+            // The reply may be all that was lost, and the height on screen now wrong.
+            if (getNotifyHeight(stationId) !== null) {
+                await readFromServer()
+                    .then((items) => storeHeight(stationId, items.find((i) => i.stationId === stationId)?.height ?? null))
+                    .catch(() => {}); // checked again when the app next opens
+            }
             return { ok: false, reason: "unavailable" };
         }
     });
@@ -201,9 +214,7 @@ export function syncNotifyHeights(subscribedIds: () => string[]): Promise<void> 
             const deviceId = currentDeviceId();
             if (deviceId) await request("PUT", "/device", { deviceId });
 
-            const response = await request("GET", "/heights");
-            if (!response.ok) throw new Error(`HTTP ${response.status}`);
-            const { items } = (await response.json()) as { items: { stationId: string; height: number }[] };
+            const items = await readFromServer();
 
             const subscribed = subscribedIds();
             for (const { stationId } of items.filter((i) => !subscribed.includes(i.stationId))) {

@@ -32,7 +32,8 @@ it("keeps the cycle's progress when the same height is saved again, and drops it
     const [row] = await store.list();
     const progress = { armed: false, armedAt: 1000, belowSince: 5, resumedAt: 6, notifiedAt: 7 };
     await store.save([{ ...row, ...progress }]);
-    await save(2.6, true, 3000);
+    // So the app can say that the river has to drop first.
+    expect(await save(2.6, true, 3000)).toEqual({ armed: false });
     expect(await store.list()).toMatchObject([progress]);
 
     await save(2.7, true, 3000);

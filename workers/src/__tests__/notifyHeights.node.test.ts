@@ -138,6 +138,17 @@ describe("with Danger", () => {
         expect(s.heightInbox()).toEqual([]);
     });
 
+    it("still speaks when the Danger one left out people told about a nearby Station", async () => {
+        const s = storm({ 101: 0, 102: 5 });
+        await s.at(0, { 102: 6.7 });
+        s.choose(102, 7);
+        await s.at(15, { 101: 8 });
+        await s.at(30, { 102: 7.6 });
+        // Someone watching both is not sent the second Danger one.
+        expect(s.inbox(101, 102)).toEqual([danger(101)]);
+        expect(s.heightInbox()).toEqual(["S102: at or above Danger"]);
+    });
+
     it("does not follow it when the database was down as it went out", async () => {
         const s = await river(7);
         s.heights.fail("list");
@@ -244,10 +255,17 @@ describe("when something is down", () => {
         expect(s.heightInbox()).toEqual([at("1.5 m")]);
     });
 
-    it("says so when it could not record what it sent", async () => {
+    it("sends nothing it cannot record, rather than repeating it every cycle", async () => {
         const s = await river();
         s.heights.fail("save");
-        expect(await s.at(15, { 101: 6 })).toMatchObject({ outcome: "published", heightsSent: 1, writeFailures: ["notify_heights"] });
+        expect(await s.at(15, { 101: 6 })).toMatchObject({ outcome: "published", heightsSent: 0, writeFailures: ["notify_heights"] });
+        await s.at(30, { 101: 6.1 });
+        expect(s.heightInbox()).toEqual([]);
+
+        s.heights.fail(null);
+        await s.quiet(45);
+        await s.at(60, { 101: 6.1 });
+        expect(s.heightInbox()).toHaveLength(1);
     });
 
     it("does not repeat a message when the Standby takes over", async () => {

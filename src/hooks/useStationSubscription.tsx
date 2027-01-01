@@ -108,22 +108,24 @@ export function useStationSubscription({
     const subscribe = async () => {
         const result = await subscribeOptimistically();
         if (result.permissionGranted) {
+            // Only an offer, so that subscribing stays one tap (#81).
+            const action =
+                heightStation && canChooseHeight(heightStation) ? (
+                    <ToastAction altText="Choose your own height" onClick={() => setHeightOpen(true)}>
+                        Choose a height
+                    </ToastAction>
+                ) : undefined;
             if (status === "Danger") {
                 toast({
                     title: `\u26A0\uFE0F ${stationName} is currently at Danger level`,
                     description: `Current level: ${currentLevel ?? "unknown"}m`,
+                    action,
                 });
             } else {
                 toast({
                     title: `\uD83D\uDD14 Subscribed to ${stationName}`,
                     description: "You'll receive notifications when this station is rising fast at Warning level, or reaches Danger level",
-                    // Only an offer, so that subscribing stays one tap (#81).
-                    action:
-                        heightStation && canChooseHeight(heightStation) ? (
-                            <ToastAction altText="Choose your own height" onClick={() => setHeightOpen(true)}>
-                                Choose a height
-                            </ToastAction>
-                        ) : undefined,
+                    action,
                 });
             }
         } else if (result.reason === "denied") {

@@ -29,7 +29,7 @@ directly.
   only signal of which rivers people care about until subscriptions move server-side (#76).
 - **Funnel shape within a session**: bell → prompt → granted/denied, iOS install
   wall, camera and location usage.
-- **Push engagement**: how many alerts get opened, and how fast (`minsSinceSent`).
+- **Push engagement**: how many Notifications get opened, and how fast (`alert_opened`, `height_opened`).
 
 ## What it is *not* a source of truth for
 
@@ -41,7 +41,7 @@ directly.
   nine-month off-season decay cannot be measured here; measure it server-side (#76, #79).
 - **People.** `person_profiles: "identified_only"` and no `identify()` call means no
   person profiles exist; nothing person-level or cross-device works.
-- **Alert delivery.** `alert_opened` only counts taps that open the app. Sent and
+- **Alert delivery.** `alert_opened` and `height_opened` only count taps that open the app. Sent and
   delivered counts are in the OneSignal dashboard.
 - **Anything while PostHog is blocked.** Ad blockers and a missing `VITE_POSTHOG_KEY`
   drop events silently; `track()` never throws, so features are unaffected.
